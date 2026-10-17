@@ -293,6 +293,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
     });
   }
 
+  /// 「推奨・再生成なし」および「次回ビルド時のみ再生成」の安全な項目だけを選択
+  void _selectRecommendedItems() {
+    setState(() {
+      _items = _items.map((item) {
+        if (!item.canClean) return item.copyWith(isSelected: false);
+        return item.copyWith(isSelected: item.isRecommendedForQuickClean);
+      }).toList();
+    });
+  }
+
   Future<void> _openInFinder(String? path) async {
     if (path == null || path.isEmpty) return;
     final dir = Directory(path);
@@ -630,6 +640,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildListToolbar(bool isDark, bool allCleanableSelected) {
+    final hasRecommended =
+        _items.any((e) => e.isRecommendedForQuickClean);
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 14, 24, 6),
       child: Row(
@@ -644,6 +657,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
           const Spacer(),
           TextButton.icon(
+            onPressed:
+                (_isAnyScanning || _isAnyCleaning || !hasRecommended)
+                    ? null
+                    : _selectRecommendedItems,
+            icon: const Icon(
+              CupertinoIcons.sparkles,
+              size: 15,
+              color: Color(0xFF30D158),
+            ),
+            label: const Text(
+              '推奨項目のみ選択',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF30D158),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          TextButton.icon(
             onPressed: (_isAnyScanning || _isAnyCleaning)
                 ? null
                 : () => _toggleSelectAll(!allCleanableSelected),
@@ -654,11 +687,36 @@ class _DashboardScreenState extends State<DashboardScreen> {
               size: 16,
             ),
             label: Text(
-              allCleanableSelected ? 'すべての選択を解除' : '削除可能な項目をすべて選択',
+              allCleanableSelected ? 'すべての選択を解除' : 'すべて選択',
               style: const TextStyle(fontSize: 12.5),
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildImpactBadge(CleanupImpactLevel level) {
+    return Tooltip(
+      message: level.tooltip,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+        decoration: BoxDecoration(
+          color: level.color.withValues(alpha: 0.13),
+          borderRadius: BorderRadius.circular(5),
+          border: Border.all(
+            color: level.color.withValues(alpha: 0.35),
+            width: 0.8,
+          ),
+        ),
+        child: Text(
+          level.label,
+          style: TextStyle(
+            fontSize: 10.5,
+            fontWeight: FontWeight.w600,
+            color: level.color,
+          ),
+        ),
       ),
     );
   }
@@ -743,20 +801,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 4,
                       children: [
-                        Flexible(
-                          child: Text(
-                            item.title,
-                            style: const TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w600,
-                            ),
+                        Text(
+                          item.title,
+                          style: const TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
+                        _buildImpactBadge(item.impactLevel),
                         if (item.type ==
-                            CacheCategoryType.flutterBuildDirs) ...[
-                          const SizedBox(width: 10),
+                            CacheCategoryType.flutterBuildDirs)
                           OutlinedButton.icon(
                             onPressed:
                                 (_isAnyScanning || _isAnyCleaning)
@@ -779,7 +838,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               ),
                             ),
                           ),
-                        ],
                       ],
                     ),
                     const SizedBox(height: 3),

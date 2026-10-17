@@ -17,6 +17,62 @@ enum CacheCategoryType {
   nodePackageCache,
 }
 
+/// 削除時の影響度・推奨度レベル
+enum CleanupImpactLevel {
+  /// 🟢 推奨: 消しても現在の作業でほぼ再生成されず、デメリットがほぼ無い
+  recommended,
+
+  /// 🟡 再ビルド発生: 過去案件のゴミは消えるが、アクティブ案件の次回ビルドに時間がかかる
+  rebuildNeeded,
+
+  /// 🟠 再取得発生: 次回 pub get / pod install / ビルド時にパッケージの再ダウンロードが発生
+  redownloadNeeded,
+
+  /// ⚠️ 要確認: アーカイブ履歴やシミュレータ全初期化など、意図を確認して消すべき項目
+  caution,
+}
+
+extension CleanupImpactLevelExt on CleanupImpactLevel {
+  String get label {
+    switch (this) {
+      case CleanupImpactLevel.recommended:
+        return '推奨・再生成なし';
+      case CleanupImpactLevel.rebuildNeeded:
+        return '次回ビルド時のみ再生成';
+      case CleanupImpactLevel.redownloadNeeded:
+        return 'パッケージ再取得が発生';
+      case CleanupImpactLevel.caution:
+        return '要確認（履歴・データ初期化）';
+    }
+  }
+
+  String get tooltip {
+    switch (this) {
+      case CleanupImpactLevel.recommended:
+        return '過去の不要ファイルやインストーラキャッシュのため、削除しても現在の開発作業で再生成されず安全に容量を空けられます。';
+      case CleanupImpactLevel.rebuildNeeded:
+        return '過去プロジェクトの不要分は完全に消えますが、現在開発中のプロジェクトは次回ビルド時に再ビルドが走ります。';
+      case CleanupImpactLevel.redownloadNeeded:
+        return '古いバージョンのキャッシュは消えますが、現在使用中のパッケージは次回インストール・ビルド時に再ダウンロードされます。';
+      case CleanupImpactLevel.caution:
+        return 'リリース用アーカイブ履歴の削除やシミュレータの全データ初期化を行うため、必要なデータがないか確認してから実行してください。';
+    }
+  }
+
+  Color get color {
+    switch (this) {
+      case CleanupImpactLevel.recommended:
+        return const Color(0xFF30D158);
+      case CleanupImpactLevel.rebuildNeeded:
+        return const Color(0xFF0A84FF);
+      case CleanupImpactLevel.redownloadNeeded:
+        return const Color(0xFFFF9F0A);
+      case CleanupImpactLevel.caution:
+        return const Color(0xFFFF453A);
+    }
+  }
+}
+
 /// Mac 本体のディスク容量情報
 class DiskSpaceInfo {
   const DiskSpaceInfo({
@@ -42,6 +98,7 @@ class CacheItem {
     required this.commandOrPathHint,
     required this.icon,
     required this.accentColor,
+    required this.impactLevel,
     this.targetPath,
     this.discoveredPaths = const [],
     this.sizeBytes = 0,
@@ -59,6 +116,7 @@ class CacheItem {
   final String commandOrPathHint;
   final IconData icon;
   final Color accentColor;
+  final CleanupImpactLevel impactLevel;
   final String? targetPath;
   final List<String> discoveredPaths;
   final int sizeBytes;
@@ -78,10 +136,17 @@ class CacheItem {
       !isCleaning &&
       (sizeBytes > 0 || (isCommandAlwaysExecutable && exists));
 
+  /// 「推奨項目を選択」の対象かどうか（caution と redownloadNeeded を除外）
+  bool get isRecommendedForQuickClean =>
+      canClean &&
+      (impactLevel == CleanupImpactLevel.recommended ||
+          impactLevel == CleanupImpactLevel.rebuildNeeded);
+
   CacheItem copyWith({
     String? title,
     String? subtitle,
     String? commandOrPathHint,
+    CleanupImpactLevel? impactLevel,
     String? targetPath,
     List<String>? discoveredPaths,
     int? sizeBytes,
@@ -101,6 +166,7 @@ class CacheItem {
       commandOrPathHint: commandOrPathHint ?? this.commandOrPathHint,
       icon: icon,
       accentColor: accentColor,
+      impactLevel: impactLevel ?? this.impactLevel,
       targetPath: targetPath ?? this.targetPath,
       discoveredPaths: discoveredPaths ?? this.discoveredPaths,
       sizeBytes: sizeBytes ?? this.sizeBytes,
