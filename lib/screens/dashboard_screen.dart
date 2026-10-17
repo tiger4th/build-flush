@@ -544,6 +544,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       borderRadius: BorderRadius.circular(6),
                       child: SizedBox(
                         height: 11,
+                        width: double.infinity,
                         child: disk == null || totalBytes <= 0
                             ? LinearProgressIndicator(
                                 backgroundColor: isDark
@@ -562,48 +563,58 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                       (selectedCacheBytes / totalBytes) * maxW;
 
                                   return Container(
+                                    width: maxW,
                                     color: isDark
                                         ? Colors.white.withValues(alpha: 0.1)
                                         : Colors.black.withValues(alpha: 0.08),
-                                    child: Row(
-                                      children: [
-                                        if (otherW > 0)
+                                    child: SingleChildScrollView(
+                                      scrollDirection: Axis.horizontal,
+                                      physics:
+                                          const NeverScrollableScrollPhysics(),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
                                           Tooltip(
                                             message:
                                                 'その他の使用領域: ${formatBytes(otherUsedBytes)}',
                                             child: AnimatedContainer(
                                               duration: const Duration(
-                                                milliseconds: 250,
+                                                milliseconds: 220,
                                               ),
+                                              curve: Curves.easeOutCubic,
                                               width: otherW,
+                                              height: 11,
                                               color: const Color(0xFF0A84FF),
                                             ),
                                           ),
-                                        if (unselectedCacheW > 0)
                                           Tooltip(
                                             message:
                                                 '開発キャッシュ（未選択）: ${formatBytes(unselectedCacheBytes)}',
                                             child: AnimatedContainer(
                                               duration: const Duration(
-                                                milliseconds: 250,
+                                                milliseconds: 220,
                                               ),
+                                              curve: Curves.easeOutCubic,
                                               width: unselectedCacheW,
+                                              height: 11,
                                               color: const Color(0xFFFF9F0A),
                                             ),
                                           ),
-                                        if (selectedCacheW > 0)
                                           Tooltip(
                                             message:
                                                 '選択中の削除対象キャッシュ: ${formatBytes(selectedCacheBytes)}',
                                             child: AnimatedContainer(
                                               duration: const Duration(
-                                                milliseconds: 250,
+                                                milliseconds: 220,
                                               ),
+                                              curve: Curves.easeOutCubic,
                                               width: selectedCacheW,
+                                              height: 11,
                                               color: const Color(0xFF30D158),
                                             ),
                                           ),
-                                      ],
+                                        ],
+                                      ),
                                     ),
                                   );
                                 },
