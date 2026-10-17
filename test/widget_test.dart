@@ -15,7 +15,8 @@ void main() {
     await tester.pumpWidget(const BuildFlushApp(autoScanOnInit: false));
 
     expect(find.text('BuildFlush'), findsOneWidget);
-    expect(find.text('Xcode DerivedData'), findsOneWidget);
+    expect(find.text('iOS DeviceSupport（古い実機シンボルデータ）'), findsOneWidget);
+    expect(find.text('推奨項目のみ選択'), findsOneWidget);
     expect(find.text('🚀 選択した項目を一括クリーンアップ'), findsOneWidget);
   });
 }

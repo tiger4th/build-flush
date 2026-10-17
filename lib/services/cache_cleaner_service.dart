@@ -36,41 +36,20 @@ class CacheCleanerService {
     return homePath;
   }
 
-  /// 初期のキャッシュ項目一覧を生成（全13項目）
+  /// 初期のキャッシュ項目一覧を生成（推奨度順・全13項目）
   List<CacheItem> createInitialItems({String? customProjectsRoot}) {
     final projectsRoot = customProjectsRoot ?? defaultProjectsRoot;
     return [
+      // 🟢 推奨・再生成なし
       CacheItem(
-        type: CacheCategoryType.xcodeDerivedData,
-        title: 'Xcode DerivedData',
-        subtitle: 'Xcode のビルド中間生成物・インデックスキャッシュ',
-        commandOrPathHint: '~/Library/Developer/Xcode/DerivedData/*',
-        targetPath: p.join(homePath, 'Library/Developer/Xcode/DerivedData'),
-        icon: CupertinoIcons.hammer_fill,
-        accentColor: const Color(0xFF0A84FF),
-        impactLevel: CleanupImpactLevel.rebuildNeeded,
-      ),
-      CacheItem(
-        type: CacheCategoryType.xcodeArchives,
-        title: 'Xcode Archives（過去のビルドアーカイブ）',
-        subtitle: 'リリースや配布用に作成された過去の .xcarchive ファイル群',
-        commandOrPathHint: '~/Library/Developer/Xcode/Archives/*',
-        targetPath: p.join(homePath, 'Library/Developer/Xcode/Archives'),
-        icon: CupertinoIcons.archivebox_fill,
-        accentColor: const Color(0xFF32ADE6),
-        impactLevel: CleanupImpactLevel.caution,
-      ),
-      CacheItem(
-        type: CacheCategoryType.iosSimulators,
-        title: 'iOS シミュレータのキャッシュ・データ',
-        subtitle: '全シミュレータを工場出荷状態にリセット (xcrun simctl erase all)',
-        commandOrPathHint:
-            'xcrun simctl erase all (~/Library/Developer/CoreSimulator/Devices)',
+        type: CacheCategoryType.iosDeviceSupport,
+        title: 'iOS DeviceSupport（古い実機シンボルデータ）',
+        subtitle: '接続した iOS 実機のデバッグシンボルキャッシュ',
+        commandOrPathHint: '~/Library/Developer/Xcode/iOS DeviceSupport',
         targetPath:
-            p.join(homePath, 'Library/Developer/CoreSimulator/Devices'),
-        icon: CupertinoIcons.device_phone_portrait,
-        accentColor: const Color(0xFF5E5CE6),
-        impactLevel: CleanupImpactLevel.caution,
+            p.join(homePath, 'Library/Developer/Xcode/iOS DeviceSupport'),
+        icon: CupertinoIcons.memories,
+        impactLevel: CleanupImpactLevel.recommended,
       ),
       CacheItem(
         type: CacheCategoryType.iosUnavailableSimulators,
@@ -81,49 +60,7 @@ class CacheCleanerService {
             'xcrun simctl delete unavailable + ~/Library/Developer/CoreSimulator/Caches',
         targetPath: p.join(homePath, 'Library/Developer/CoreSimulator/Caches'),
         icon: CupertinoIcons.trash_slash_fill,
-        accentColor: const Color(0xFFAF52DE),
         impactLevel: CleanupImpactLevel.recommended,
-      ),
-      CacheItem(
-        type: CacheCategoryType.iosDeviceSupport,
-        title: 'iOS DeviceSupport（古い実機シンボルデータ）',
-        subtitle: '接続した iOS 実機のデバッグシンボルキャッシュ',
-        commandOrPathHint: '~/Library/Developer/Xcode/iOS DeviceSupport',
-        targetPath:
-            p.join(homePath, 'Library/Developer/Xcode/iOS DeviceSupport'),
-        icon: CupertinoIcons.memories,
-        accentColor: const Color(0xFFBF5AF2),
-        impactLevel: CleanupImpactLevel.recommended,
-      ),
-      CacheItem(
-        type: CacheCategoryType.swiftPackageManager,
-        title: 'Swift Package Manager (SPM) キャッシュ',
-        subtitle: 'Swift パッケージのリポジトリ・ビルドキャッシュ',
-        commandOrPathHint: '~/Library/Caches/org.swift.swiftpm',
-        targetPath: p.join(homePath, 'Library/Caches/org.swift.swiftpm'),
-        icon: CupertinoIcons.flame_fill,
-        accentColor: const Color(0xFFFF6961),
-        impactLevel: CleanupImpactLevel.redownloadNeeded,
-      ),
-      CacheItem(
-        type: CacheCategoryType.cocoapods,
-        title: 'CocoaPods キャッシュ',
-        subtitle: 'Pod スペックおよびダウンロード済みライブラリのキャッシュ',
-        commandOrPathHint: 'pod cache clean --all / ~/Library/Caches/CocoaPods',
-        targetPath: p.join(homePath, 'Library/Caches/CocoaPods'),
-        icon: CupertinoIcons.cube_box_fill,
-        accentColor: const Color(0xFFFF375F),
-        impactLevel: CleanupImpactLevel.redownloadNeeded,
-      ),
-      CacheItem(
-        type: CacheCategoryType.gradle,
-        title: 'Android Gradle キャッシュ',
-        subtitle: 'Android ビルド時に蓄積された Gradle キャッシュデータ',
-        commandOrPathHint: '~/.gradle/caches',
-        targetPath: p.join(homePath, '.gradle/caches'),
-        icon: CupertinoIcons.gear_alt_fill,
-        accentColor: const Color(0xFF30D158),
-        impactLevel: CleanupImpactLevel.redownloadNeeded,
       ),
       CacheItem(
         type: CacheCategoryType.gradleWrapperDists,
@@ -132,18 +69,27 @@ class CacheCleanerService {
         commandOrPathHint: '~/.gradle/wrapper/dists',
         targetPath: p.join(homePath, '.gradle/wrapper/dists'),
         icon: CupertinoIcons.tray_full_fill,
-        accentColor: const Color(0xFF28CD41),
         impactLevel: CleanupImpactLevel.recommended,
       ),
       CacheItem(
-        type: CacheCategoryType.pubCache,
-        title: 'Dart / Flutter パッケージキャッシュ',
-        subtitle: 'pub.dev から取得したパッケージのローカルキャッシュ',
-        commandOrPathHint: 'dart pub cache clean -f (~/.pub-cache)',
-        targetPath: p.join(homePath, '.pub-cache'),
-        icon: CupertinoIcons.layers_alt_fill,
-        accentColor: const Color(0xFF64D2FF),
-        impactLevel: CleanupImpactLevel.redownloadNeeded,
+        type: CacheCategoryType.homebrewCache,
+        title: 'Homebrew キャッシュ',
+        subtitle: 'brew install / upgrade でダウンロードされたボトル・アーカイブキャッシュ',
+        commandOrPathHint: 'brew cleanup -s (~/Library/Caches/Homebrew)',
+        targetPath: p.join(homePath, 'Library/Caches/Homebrew'),
+        icon: CupertinoIcons.bag_fill,
+        impactLevel: CleanupImpactLevel.recommended,
+      ),
+
+      // 🔵 次回ビルド時のみ再生成
+      CacheItem(
+        type: CacheCategoryType.xcodeDerivedData,
+        title: 'Xcode DerivedData',
+        subtitle: 'Xcode のビルド中間生成物・インデックスキャッシュ',
+        commandOrPathHint: '~/Library/Developer/Xcode/DerivedData/*',
+        targetPath: p.join(homePath, 'Library/Developer/Xcode/DerivedData'),
+        icon: CupertinoIcons.hammer_fill,
+        impactLevel: CleanupImpactLevel.rebuildNeeded,
       ),
       CacheItem(
         type: CacheCategoryType.flutterBuildDirs,
@@ -155,18 +101,45 @@ class CacheCleanerService {
         ),
         targetPath: projectsRoot,
         icon: CupertinoIcons.folder_fill_badge_minus,
-        accentColor: const Color(0xFFFF9F0A),
         impactLevel: CleanupImpactLevel.rebuildNeeded,
       ),
+
+      // 🟠 パッケージ再取得が発生
       CacheItem(
-        type: CacheCategoryType.homebrewCache,
-        title: 'Homebrew キャッシュ',
-        subtitle: 'brew install / upgrade でダウンロードされたボトル・アーカイブキャッシュ',
-        commandOrPathHint: 'brew cleanup -s (~/Library/Caches/Homebrew)',
-        targetPath: p.join(homePath, 'Library/Caches/Homebrew'),
-        icon: CupertinoIcons.bag_fill,
-        accentColor: const Color(0xFFFFB340),
-        impactLevel: CleanupImpactLevel.recommended,
+        type: CacheCategoryType.cocoapods,
+        title: 'CocoaPods キャッシュ',
+        subtitle: 'Pod スペックおよびダウンロード済みライブラリのキャッシュ',
+        commandOrPathHint: 'pod cache clean --all / ~/Library/Caches/CocoaPods',
+        targetPath: p.join(homePath, 'Library/Caches/CocoaPods'),
+        icon: CupertinoIcons.cube_box_fill,
+        impactLevel: CleanupImpactLevel.redownloadNeeded,
+      ),
+      CacheItem(
+        type: CacheCategoryType.swiftPackageManager,
+        title: 'Swift Package Manager (SPM) キャッシュ',
+        subtitle: 'Swift パッケージのリポジトリ・ビルドキャッシュ',
+        commandOrPathHint: '~/Library/Caches/org.swift.swiftpm',
+        targetPath: p.join(homePath, 'Library/Caches/org.swift.swiftpm'),
+        icon: CupertinoIcons.flame_fill,
+        impactLevel: CleanupImpactLevel.redownloadNeeded,
+      ),
+      CacheItem(
+        type: CacheCategoryType.gradle,
+        title: 'Android Gradle キャッシュ',
+        subtitle: 'Android ビルド時に蓄積された Gradle キャッシュデータ',
+        commandOrPathHint: '~/.gradle/caches',
+        targetPath: p.join(homePath, '.gradle/caches'),
+        icon: CupertinoIcons.gear_alt_fill,
+        impactLevel: CleanupImpactLevel.redownloadNeeded,
+      ),
+      CacheItem(
+        type: CacheCategoryType.pubCache,
+        title: 'Dart / Flutter パッケージキャッシュ',
+        subtitle: 'pub.dev から取得したパッケージのローカルキャッシュ',
+        commandOrPathHint: 'dart pub cache clean -f (~/.pub-cache)',
+        targetPath: p.join(homePath, '.pub-cache'),
+        icon: CupertinoIcons.layers_alt_fill,
+        impactLevel: CleanupImpactLevel.redownloadNeeded,
       ),
       CacheItem(
         type: CacheCategoryType.nodePackageCache,
@@ -176,8 +149,29 @@ class CacheCleanerService {
             '~/.npm/_cacache, ~/Library/Caches/Yarn, ~/Library/pnpm/store',
         targetPath: p.join(homePath, '.npm/_cacache'),
         icon: CupertinoIcons.cube_fill,
-        accentColor: const Color(0xFFFF453A),
         impactLevel: CleanupImpactLevel.redownloadNeeded,
+      ),
+
+      // 🔴 要確認（履歴・データ初期化）
+      CacheItem(
+        type: CacheCategoryType.xcodeArchives,
+        title: 'Xcode Archives（過去のビルドアーカイブ）',
+        subtitle: 'リリースや配布用に作成された過去の .xcarchive ファイル群',
+        commandOrPathHint: '~/Library/Developer/Xcode/Archives/*',
+        targetPath: p.join(homePath, 'Library/Developer/Xcode/Archives'),
+        icon: CupertinoIcons.archivebox_fill,
+        impactLevel: CleanupImpactLevel.caution,
+      ),
+      CacheItem(
+        type: CacheCategoryType.iosSimulators,
+        title: 'iOS シミュレータのキャッシュ・データ',
+        subtitle: '全シミュレータを工場出荷状態にリセット (xcrun simctl erase all)',
+        commandOrPathHint:
+            'xcrun simctl erase all (~/Library/Developer/CoreSimulator/Devices)',
+        targetPath:
+            p.join(homePath, 'Library/Developer/CoreSimulator/Devices'),
+        icon: CupertinoIcons.device_phone_portrait,
+        impactLevel: CleanupImpactLevel.caution,
       ),
     ];
   }

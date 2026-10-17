@@ -22,13 +22,13 @@ enum CleanupImpactLevel {
   /// 🟢 推奨: 消しても現在の作業でほぼ再生成されず、デメリットがほぼ無い
   recommended,
 
-  /// 🟡 再ビルド発生: 過去案件のゴミは消えるが、アクティブ案件の次回ビルドに時間がかかる
+  /// 🔵 再ビルド発生: 過去案件のゴミは消えるが、アクティブ案件の次回ビルドに時間がかかる
   rebuildNeeded,
 
   /// 🟠 再取得発生: 次回 pub get / pod install / ビルド時にパッケージの再ダウンロードが発生
   redownloadNeeded,
 
-  /// ⚠️ 要確認: アーカイブ履歴やシミュレータ全初期化など、意図を確認して消すべき項目
+  /// 🔴 要確認: アーカイブ履歴やシミュレータ全初期化など、意図を確認して消すべき項目
   caution,
 }
 
@@ -97,7 +97,6 @@ class CacheItem {
     required this.subtitle,
     required this.commandOrPathHint,
     required this.icon,
-    required this.accentColor,
     required this.impactLevel,
     this.targetPath,
     this.discoveredPaths = const [],
@@ -115,7 +114,6 @@ class CacheItem {
   final String subtitle;
   final String commandOrPathHint;
   final IconData icon;
-  final Color accentColor;
   final CleanupImpactLevel impactLevel;
   final String? targetPath;
   final List<String> discoveredPaths;
@@ -126,6 +124,9 @@ class CacheItem {
   final bool isCleaning;
   final String? statusMessage;
   final String? errorMessage;
+
+  /// アイコンやステータス表示に使うアクセントカラーは影響度バッジの色と統一
+  Color get accentColor => impactLevel.color;
 
   bool get isCommandAlwaysExecutable =>
       type == CacheCategoryType.iosSimulators ||
@@ -165,7 +166,6 @@ class CacheItem {
       subtitle: subtitle ?? this.subtitle,
       commandOrPathHint: commandOrPathHint ?? this.commandOrPathHint,
       icon: icon,
-      accentColor: accentColor,
       impactLevel: impactLevel ?? this.impactLevel,
       targetPath: targetPath ?? this.targetPath,
       discoveredPaths: discoveredPaths ?? this.discoveredPaths,
