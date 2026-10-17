@@ -640,9 +640,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildListToolbar(bool isDark, bool allCleanableSelected) {
-    final hasCleanable = _items.any((e) => e.canClean);
+    final cleanableItems = _items.where((e) => e.canClean).toList();
+    final hasCleanable = cleanableItems.isNotEmpty;
     final hasRecommended =
-        _items.any((e) => e.isRecommendedForQuickClean);
+        cleanableItems.any((e) => e.isRecommendedForQuickClean);
+    final isExactlyRecommendedSelected = hasRecommended &&
+        cleanableItems.every(
+          (e) => e.isSelected == e.isRecommendedForQuickClean,
+        );
     final hasAnySelected = _selectedCount > 0;
 
     return Padding(
@@ -659,22 +664,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
           const Spacer(),
           TextButton.icon(
-            onPressed:
-                (_isAnyScanning || _isAnyCleaning || !hasRecommended)
-                    ? null
-                    : _selectRecommendedItems,
+            onPressed: (_isAnyScanning ||
+                    _isAnyCleaning ||
+                    !hasRecommended ||
+                    isExactlyRecommendedSelected)
+                ? null
+                : _selectRecommendedItems,
             icon: const Icon(
               CupertinoIcons.sparkles,
               size: 15,
-              color: Color(0xFF30D158),
             ),
             label: const Text(
               '推奨項目のみ選択',
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: Color(0xFF30D158),
-              ),
+              style: TextStyle(fontSize: 12.5),
             ),
           ),
           const SizedBox(width: 4),
