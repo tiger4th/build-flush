@@ -1,0 +1,1041 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+
+import '../models/cache_item.dart';
+import '../services/cache_cleaner_service.dart';
+
+class DashboardScreen extends StatefulWidget {
+  const DashboardScreen({
+    super.key,
+    this.autoScanOnInit = true,
+  });
+
+  final bool autoScanOnInit;
+
+  @override
+  State<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends State<DashboardScreen> {
+  final CacheCleanerService _service = CacheCleanerService();
+
+  late List<CacheItem> _items;
+  DiskSpaceInfo? _diskSpaceInfo;
+  bool _isBatchWorking = false;
+  String? _bannerMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _items = _service.createInitialItems();
+    if (widget.autoScanOnInit) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _scanAll();
+      });
+    }
+  }
+
+  bool get _isAnyScanning => _items.any((e) => e.isScanning);
+  bool get _isAnyCleaning =>
+      _isBatchWorking || _items.any((e) => e.isCleaning);
+
+  int get _totalDetectedBytes =>
+      _items.fold(0, (sum, item) => sum + item.sizeBytes);
+
+  int get _selectedBytes => _items
+      .where((item) => item.isSelected)
+      .fold(0, (sum, item) => sum + item.sizeBytes);
+
+  int get _selectedCount => _items.where((item) => item.isSelected).length;
+
+  /// 全項目とディスク容量を並列スキャン
+  Future<void> _scanAll() async {
+    if (_isAnyCleaning) return;
+
+    setState(() {
+      _bannerMessage = null;
+      _items = _items
+          .map(
+            (item) => item.copyWith(
+              isScanning: true,
+              clearErrorMessage: true,
+              clearStatusMessage: true,
+            ),
+          )
+          .toList();
+    });
+
+    final diskFuture = _service.fetchDiskSpaceInfo();
+
+    await Future.wait([
+      for (int i = 0; i < _items.length; i++) _scanSingleIndex(i),
+    ]);
+
+    final diskInfo = await diskFuture;
+    if (!mounted) return;
+    setState(() {
+      _diskSpaceInfo = diskInfo;
+    });
+  }
+
+  Future<void> _scanSingleIndex(int index) async {
+    final current = _items[index];
+    setState(() {
+      _items[index] = current.copyWith(
+        isScanning: true,
+        clearErrorMessage: true,
+      );
+    });
+
+    try {
+      final result = await _service.scanItem(_items[index]);
+      if (!mounted) return;
+      setState(() {
+        final updated = _items[index].copyWith(
+          sizeBytes: result.sizeBytes,
+          exists: result.exists,
+          discoveredPaths: result.discoveredPaths,
+          isScanning: false,
+          statusMessage: result.statusMessage,
+          clearStatusMessage: result.statusMessage == null,
+        );
+        // サイズが 0 になった項目は自動で選択解除（シミュレータ以外）
+        final shouldKeepSelected =
+            updated.isSelected && updated.canClean;
+        _items[index] = updated.copyWith(isSelected: shouldKeepSelected);
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _items[index] = _items[index].copyWith(
+          isScanning: false,
+          errorMessage: e.toString(),
+        );
+      });
+    }
+  }
+
+  /// Flutter プロジェクトのルートディレクトリを変更
+  Future<void> _pickFlutterProjectsDirectory(int index) async {
+    final selectedDirectory = await FilePicker.getDirectoryPath(
+      dialogTitle: 'Flutter プロジェクトが含まれる親フォルダを選択',
+      initialDirectory: _items[index].targetPath,
+    );
+    if (selectedDirectory == null || !mounted) return;
+
+    final home = _service.homePath;
+    final displayPath =
+        (home.isNotEmpty && selectedDirectory.startsWith(home))
+            ? '~${selectedDirectory.substring(home.length)}/**/build'
+            : '$selectedDirectory/**/build';
+
+    setState(() {
+      _items[index] = _items[index].copyWith(
+        targetPath: selectedDirectory,
+        commandOrPathHint: displayPath,
+      );
+    });
+
+    await _scanSingleIndex(index);
+  }
+
+  /// 個別削除
+  Future<void> _confirmAndCleanSingle(int index) async {
+    final item = _items[index];
+    if (!item.canClean || _isAnyCleaning) return;
+
+    final confirmed = await _showConfirmDialog(
+      title: '「${item.title}」をクリーンアップしますか？',
+      message: item.type == CacheCategoryType.iosSimulators
+          ? 'すべての iOS シミュレータのデータが工場出荷状態にリセットされます（xcrun simctl erase all）。\n削減見込み: ${formatBytes(item.sizeBytes)}'
+          : '対象パス: ${item.commandOrPathHint}\n削減見込み: ${formatBytes(item.sizeBytes)}\n\n削除しても次回のビルド時に必要なファイルは自動再生成されます。',
+      confirmLabel: '削除する',
+    );
+    if (confirmed != true || !mounted) return;
+
+    await _executeCleanForIndices([index]);
+  }
+
+  /// 選択した項目を一括クリーンアップ
+  Future<void> _confirmAndCleanSelected() async {
+    final selectedIndices = <int>[];
+    for (int i = 0; i < _items.length; i++) {
+      if (_items[i].isSelected && _items[i].canClean) {
+        selectedIndices.add(i);
+      }
+    }
+    if (selectedIndices.isEmpty || _isAnyCleaning) return;
+
+    final names =
+        selectedIndices.map((i) => '・${_items[i].title}').join('\n');
+    final confirmed = await _showConfirmDialog(
+      title: '選択した ${selectedIndices.length} 項目を一括クリーンアップしますか？',
+      message:
+          '以下のキャッシュ・一時データを削除します（合計 約 ${formatBytes(_selectedBytes)}）:\n\n$names',
+      confirmLabel: '一括クリーンアップを実行',
+    );
+    if (confirmed != true || !mounted) return;
+
+    await _executeCleanForIndices(selectedIndices);
+  }
+
+  Future<void> _executeCleanForIndices(List<int> indices) async {
+    int beforeBytes = 0;
+    for (final i in indices) {
+      beforeBytes += _items[i].sizeBytes;
+    }
+
+    setState(() {
+      _isBatchWorking = true;
+      _bannerMessage = null;
+      for (final i in indices) {
+        _items[i] = _items[i].copyWith(
+          isCleaning: true,
+          clearErrorMessage: true,
+          statusMessage: 'クリーンアップ中...',
+        );
+      }
+    });
+
+    for (final i in indices) {
+      try {
+        final msg = await _service.cleanItem(_items[i]);
+        final scanResult = await _service.scanItem(_items[i]);
+        if (!mounted) return;
+        setState(() {
+          _items[i] = _items[i].copyWith(
+            isCleaning: false,
+            isSelected: false,
+            sizeBytes: scanResult.sizeBytes,
+            exists: scanResult.exists,
+            discoveredPaths: scanResult.discoveredPaths,
+            statusMessage: msg,
+          );
+        });
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _items[i] = _items[i].copyWith(
+            isCleaning: false,
+            errorMessage: e.toString(),
+          );
+        });
+      }
+    }
+
+    final diskInfo = await _service.fetchDiskSpaceInfo();
+    if (!mounted) return;
+
+    int afterBytes = 0;
+    for (final i in indices) {
+      afterBytes += _items[i].sizeBytes;
+    }
+    final freedBytes = (beforeBytes - afterBytes).clamp(0, beforeBytes);
+
+    setState(() {
+      _isBatchWorking = false;
+      _diskSpaceInfo = diskInfo;
+      _bannerMessage =
+          'クリーンアップが完了しました（約 ${formatBytes(freedBytes)} の空き容量を確保）';
+    });
+  }
+
+  Future<bool?> _showConfirmDialog({
+    required String title,
+    required String message,
+    required String confirmLabel,
+  }) {
+    return showCupertinoDialog<bool>(
+      context: context,
+      builder: (ctx) => CupertinoAlertDialog(
+        title: Text(title),
+        content: Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+            message,
+            style: const TextStyle(height: 1.4),
+          ),
+        ),
+        actions: [
+          CupertinoDialogAction(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('キャンセル'),
+          ),
+          CupertinoDialogAction(
+            isDestructiveAction: true,
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(confirmLabel),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _toggleSelectAll(bool selectAll) {
+    setState(() {
+      _items = _items.map((item) {
+        if (!item.canClean) return item.copyWith(isSelected: false);
+        return item.copyWith(isSelected: selectAll);
+      }).toList();
+    });
+  }
+
+  Future<void> _openInFinder(String? path) async {
+    if (path == null || path.isEmpty) return;
+    final dir = Directory(path);
+    if (await dir.exists()) {
+      await Process.run('open', [path]);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bgColor =
+        isDark ? const Color(0xFF16171B) : const Color(0xFFF3F4F8);
+    final cardColor =
+        isDark ? const Color(0xFF21232A) : Colors.white;
+    final borderColor = isDark
+        ? Colors.white.withValues(alpha: 0.08)
+        : Colors.black.withValues(alpha: 0.07);
+
+    final allCleanableSelected = _items.where((e) => e.canClean).isNotEmpty &&
+        _items.where((e) => e.canClean).every((e) => e.isSelected);
+
+    return Scaffold(
+      backgroundColor: bgColor,
+      body: Column(
+        children: [
+          _buildHeader(context, isDark, cardColor, borderColor),
+          if (_bannerMessage != null) _buildSuccessBanner(isDark),
+          _buildListToolbar(isDark, allCleanableSelected),
+          Expanded(
+            child: ListView.separated(
+              padding: const EdgeInsets.fromLTRB(24, 4, 24, 20),
+              itemCount: _items.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 10),
+              itemBuilder: (context, index) {
+                return _buildCacheItemCard(
+                  context,
+                  index,
+                  _items[index],
+                  isDark,
+                  cardColor,
+                  borderColor,
+                );
+              },
+            ),
+          ),
+          _buildFooter(context, isDark, cardColor, borderColor),
+        ],
+      ),
+    );
+  }
+
+  /// ヘッダー: アプリタイトル + Mac 本体のストレージ使用状況プログレスバー + 再スキャンボタン
+  Widget _buildHeader(
+    BuildContext context,
+    bool isDark,
+    Color cardColor,
+    Color borderColor,
+  ) {
+    final disk = _diskSpaceInfo;
+    final usedRatio = disk?.usedRatio ?? 0.0;
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(24, 20, 24, 18),
+      decoration: BoxDecoration(
+        color: cardColor,
+        border: Border(bottom: BorderSide(color: borderColor)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF0A84FF), Color(0xFF5E5CE6)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(11),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFF0A84FF).withValues(alpha: 0.28),
+                      blurRadius: 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: const Icon(
+                  CupertinoIcons.sparkles,
+                  color: Colors.white,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Text(
+                          'BuildFlush',
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.4,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0A84FF)
+                                .withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: const Text(
+                            'macOS Developer Cleaner',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF0A84FF),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Xcode・iOS Simulator・CocoaPods・Gradle・Flutter の開発キャッシュを安全に可視化＆一括削除',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: isDark ? Colors.white60 : Colors.black54,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              FilledButton.tonalIcon(
+                onPressed: (_isAnyScanning || _isAnyCleaning) ? null : _scanAll,
+                icon: _isAnyScanning
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CupertinoActivityIndicator(radius: 7),
+                      )
+                    : const Icon(CupertinoIcons.refresh, size: 16),
+                label: Text(_isAnyScanning ? 'スキャン中...' : '再スキャン'),
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          // ストレージバーカード
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+            decoration: BoxDecoration(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.04)
+                  : const Color(0xFFF7F8FA),
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(color: borderColor),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      CupertinoIcons.device_laptop,
+                      size: 16,
+                      color: isDark ? Colors.white70 : Colors.black87,
+                    ),
+                    const SizedBox(width: 8),
+                    const Text(
+                      'Mac ストレージ状況 (Macintosh HD)',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const Spacer(),
+                    if (disk != null)
+                      Text(
+                        '空き容量: ${formatBytes(disk.availableBytes)} / 総容量: ${formatBytes(disk.totalBytes)} （使用率 ${(usedRatio * 100).toStringAsFixed(1)}%）',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                          color: isDark ? Colors.white70 : Colors.black87,
+                        ),
+                      )
+                    else
+                      const Text(
+                        'ストレージ情報を取得中...',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: LinearProgressIndicator(
+                    value: disk != null ? usedRatio : null,
+                    minHeight: 9,
+                    backgroundColor: isDark
+                        ? Colors.white.withValues(alpha: 0.1)
+                        : Colors.black.withValues(alpha: 0.08),
+                    valueColor: AlwaysStoppedAnimation<Color>(
+                      usedRatio > 0.85
+                          ? const Color(0xFFFF453A)
+                          : usedRatio > 0.70
+                              ? const Color(0xFFFF9F0A)
+                              : const Color(0xFF0A84FF),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    _buildLegendDot(
+                      color: const Color(0xFF0A84FF),
+                      label: disk != null
+                          ? '使用済み: ${formatBytes(disk.usedBytes)}'
+                          : '使用済み: --',
+                      isDark: isDark,
+                    ),
+                    const SizedBox(width: 18),
+                    _buildLegendDot(
+                      color: const Color(0xFFFF9F0A),
+                      label:
+                          '検出された開発キャッシュ合計: ${formatBytes(_totalDetectedBytes)}',
+                      isDark: isDark,
+                    ),
+                    const Spacer(),
+                    if (disk != null)
+                      Text(
+                        '利用可能: ${formatBytes(disk.availableBytes)}',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF30D158),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLegendDot({
+    required Color color,
+    required String label,
+    required bool isDark,
+  }) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(
+            color: color,
+            shape: BoxShape.circle,
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 11.5,
+            color: isDark ? Colors.white60 : Colors.black54,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSuccessBanner(bool isDark) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(24, 12, 24, 0),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFF30D158).withValues(alpha: 0.15),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: const Color(0xFF30D158).withValues(alpha: 0.4),
+        ),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            CupertinoIcons.checkmark_seal_fill,
+            color: Color(0xFF30D158),
+            size: 18,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              _bannerMessage!,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: isDark ? Colors.white : Colors.black87,
+              ),
+            ),
+          ),
+          IconButton(
+            icon: const Icon(CupertinoIcons.xmark, size: 14),
+            visualDensity: VisualDensity.compact,
+            onPressed: () => setState(() => _bannerMessage = null),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildListToolbar(bool isDark, bool allCleanableSelected) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 14, 24, 6),
+      child: Row(
+        children: [
+          Text(
+            'クリーンアップ対象項目 (${_items.length})',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: isDark ? Colors.white70 : Colors.black87,
+            ),
+          ),
+          const Spacer(),
+          TextButton.icon(
+            onPressed: (_isAnyScanning || _isAnyCleaning)
+                ? null
+                : () => _toggleSelectAll(!allCleanableSelected),
+            icon: Icon(
+              allCleanableSelected
+                  ? CupertinoIcons.checkmark_square_fill
+                  : CupertinoIcons.square,
+              size: 16,
+            ),
+            label: Text(
+              allCleanableSelected ? 'すべての選択を解除' : '削除可能な項目をすべて選択',
+              style: const TextStyle(fontSize: 12.5),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCacheItemCard(
+    BuildContext context,
+    int index,
+    CacheItem item,
+    bool isDark,
+    Color cardColor,
+    Color borderColor,
+  ) {
+    final isInteractive = item.canClean && !_isAnyCleaning;
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 160),
+      decoration: BoxDecoration(
+        color: cardColor,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: item.isSelected
+              ? const Color(0xFF0A84FF).withValues(alpha: 0.65)
+              : borderColor,
+          width: item.isSelected ? 1.4 : 1.0,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.18 : 0.03),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: isInteractive
+            ? () {
+                setState(() {
+                  _items[index] =
+                      item.copyWith(isSelected: !item.isSelected);
+                });
+              }
+            : null,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(
+            children: [
+              // チェックボックス
+              Checkbox(
+                value: item.isSelected,
+                activeColor: const Color(0xFF0A84FF),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(5),
+                ),
+                onChanged: isInteractive
+                    ? (val) {
+                        setState(() {
+                          _items[index] =
+                              item.copyWith(isSelected: val ?? false);
+                        });
+                      }
+                    : null,
+              ),
+              const SizedBox(width: 8),
+              // アイコンバッジ
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: item.accentColor.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  item.icon,
+                  color: item.accentColor,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 14),
+              // タイトル・説明・パス情報
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            item.title,
+                            style: const TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        if (item.type ==
+                            CacheCategoryType.flutterBuildDirs) ...[
+                          const SizedBox(width: 10),
+                          OutlinedButton.icon(
+                            onPressed:
+                                (_isAnyScanning || _isAnyCleaning)
+                                    ? null
+                                    : () =>
+                                        _pickFlutterProjectsDirectory(index),
+                            icon: const Icon(
+                              CupertinoIcons.folder_open,
+                              size: 13,
+                            ),
+                            label: const Text(
+                              '対象フォルダ変更',
+                              style: TextStyle(fontSize: 11.5),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      item.subtitle,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark ? Colors.white60 : Colors.black54,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Icon(
+                          CupertinoIcons.folder,
+                          size: 12,
+                          color: isDark ? Colors.white38 : Colors.black45,
+                        ),
+                        const SizedBox(width: 5),
+                        Flexible(
+                          child: Text(
+                            item.commandOrPathHint,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontFamily: 'Menlo',
+                              color: isDark ? Colors.white38 : Colors.black45,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (item.exists && item.targetPath != null) ...[
+                          const SizedBox(width: 6),
+                          Tooltip(
+                            message: 'Finder で開く',
+                            child: InkWell(
+                              onTap: () => _openInFinder(item.targetPath),
+                              borderRadius: BorderRadius.circular(4),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                  vertical: 2,
+                                ),
+                                child: Icon(
+                                  CupertinoIcons.arrow_up_right_square,
+                                  size: 13,
+                                  color: isDark
+                                      ? Colors.white54
+                                      : Colors.black54,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    if (item.statusMessage != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        item.statusMessage!,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                          color: item.accentColor,
+                        ),
+                      ),
+                    ],
+                    if (item.errorMessage != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        item.errorMessage!,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: Color(0xFFFF453A),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 16),
+              // 消費サイズ表示
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  if (item.isScanning || item.isCleaning)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const CupertinoActivityIndicator(radius: 8),
+                        const SizedBox(width: 8),
+                        Text(
+                          item.isCleaning ? '削除中...' : '計算中...',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: isDark ? Colors.white60 : Colors.black54,
+                          ),
+                        ),
+                      ],
+                    )
+                  else
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: item.sizeBytes > 1024 * 1024 * 1024
+                            ? const Color(0xFFFF9F0A).withValues(alpha: 0.15)
+                            : item.sizeBytes > 0
+                                ? const Color(0xFF0A84FF)
+                                    .withValues(alpha: 0.12)
+                                : (isDark
+                                    ? Colors.white.withValues(alpha: 0.05)
+                                    : Colors.black.withValues(alpha: 0.05)),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        formatBytes(item.sizeBytes),
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                          color: item.sizeBytes > 1024 * 1024 * 1024
+                              ? const Color(0xFFFF9F0A)
+                              : item.sizeBytes > 0
+                                  ? const Color(0xFF0A84FF)
+                                  : (isDark ? Colors.white38 : Colors.black38),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(width: 14),
+              // 個別削除ボタン
+              OutlinedButton.icon(
+                onPressed: isInteractive
+                    ? () => _confirmAndCleanSingle(index)
+                    : null,
+                icon: const Icon(CupertinoIcons.trash, size: 14),
+                label: const Text('削除', style: TextStyle(fontSize: 12.5)),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFFFF453A),
+                  side: BorderSide(
+                    color: isInteractive
+                        ? const Color(0xFFFF453A).withValues(alpha: 0.5)
+                        : borderColor,
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// フッター: 「選択中: 合計 ○○ GB 削減可能」＆「🚀 選択した項目を一括クリーンアップ」ボタン
+  Widget _buildFooter(
+    BuildContext context,
+    bool isDark,
+    Color cardColor,
+    Color borderColor,
+  ) {
+    final canExecuteBatch =
+        _selectedCount > 0 && !_isAnyScanning && !_isAnyCleaning;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+      decoration: BoxDecoration(
+        color: cardColor,
+        border: Border(top: BorderSide(color: borderColor)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.05),
+            blurRadius: 12,
+            offset: const Offset(0, -2),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: const Color(0xFF0A84FF).withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  CupertinoIcons.chart_pie_fill,
+                  size: 16,
+                  color: Color(0xFF0A84FF),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '選択中 ($_selectedCount 項目): ',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w500,
+                    color: isDark ? Colors.white70 : Colors.black87,
+                  ),
+                ),
+                Text(
+                  '合計 ${formatBytes(_selectedBytes)} 削減可能',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF0A84FF),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Spacer(),
+          FilledButton(
+            onPressed: canExecuteBatch ? _confirmAndCleanSelected : null,
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF0A84FF),
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(
+                horizontal: 22,
+                vertical: 16,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_isBatchWorking) ...[
+                  const CupertinoActivityIndicator(
+                    color: Colors.white,
+                    radius: 8,
+                  ),
+                  const SizedBox(width: 10),
+                  const Text(
+                    'クリーンアップ実行中...',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ] else ...[
+                  const Text(
+                    '🚀 選択した項目を一括クリーンアップ',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

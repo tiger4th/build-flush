@@ -1,0 +1,423 @@
+import 'dart:io';
+import 'dart:isolate';
+
+import 'package:flutter/cupertino.dart';
+import 'package:path/path.dart' as p;
+
+import '../models/cache_item.dart';
+
+/// スキャン結果
+class ScanResult {
+  const ScanResult({
+    required this.sizeBytes,
+    required this.exists,
+    this.discoveredPaths = const [],
+    this.statusMessage,
+  });
+
+  final int sizeBytes;
+  final bool exists;
+  final List<String> discoveredPaths;
+  final String? statusMessage;
+}
+
+/// Mac 開発者キャッシュのスキャン・削除を担当するサービス
+class CacheCleanerService {
+  CacheCleanerService() : homePath = Platform.environment['HOME'] ?? '';
+
+  final String homePath;
+
+  /// デフォルトの Flutter プロジェクト検索ルート（~/git があれば優先）
+  String get defaultProjectsRoot {
+    final gitDir = Directory(p.join(homePath, 'git'));
+    if (gitDir.existsSync()) {
+      return gitDir.path;
+    }
+    return homePath;
+  }
+
+  /// 初期のキャッシュ項目一覧を生成
+  List<CacheItem> createInitialItems({String? customProjectsRoot}) {
+    final projectsRoot = customProjectsRoot ?? defaultProjectsRoot;
+    return [
+      CacheItem(
+        type: CacheCategoryType.xcodeDerivedData,
+        title: 'Xcode DerivedData',
+        subtitle: 'Xcode のビルド中間生成物・インデックスキャッシュ',
+        commandOrPathHint: '~/Library/Developer/Xcode/DerivedData/*',
+        targetPath: p.join(homePath, 'Library/Developer/Xcode/DerivedData'),
+        icon: CupertinoIcons.hammer_fill,
+        accentColor: const Color(0xFF0A84FF),
+      ),
+      CacheItem(
+        type: CacheCategoryType.iosSimulators,
+        title: 'iOS シミュレータのキャッシュ・データ',
+        subtitle: '全シミュレータを工場出荷状態にリセット (xcrun simctl erase all)',
+        commandOrPathHint:
+            'xcrun simctl erase all (~/Library/Developer/CoreSimulator/Devices)',
+        targetPath:
+            p.join(homePath, 'Library/Developer/CoreSimulator/Devices'),
+        icon: CupertinoIcons.device_phone_portrait,
+        accentColor: const Color(0xFF5E5CE6),
+      ),
+      CacheItem(
+        type: CacheCategoryType.iosDeviceSupport,
+        title: 'iOS DeviceSupport（古い実機シンボルデータ）',
+        subtitle: '接続した iOS 実機のデバッグシンボルキャッシュ',
+        commandOrPathHint: '~/Library/Developer/Xcode/iOS DeviceSupport',
+        targetPath:
+            p.join(homePath, 'Library/Developer/Xcode/iOS DeviceSupport'),
+        icon: CupertinoIcons.memories,
+        accentColor: const Color(0xFFBF5AF2),
+      ),
+      CacheItem(
+        type: CacheCategoryType.cocoapods,
+        title: 'CocoaPods キャッシュ',
+        subtitle: 'Pod スペックおよびダウンロード済みライブラリのキャッシュ',
+        commandOrPathHint: 'pod cache clean --all / ~/Library/Caches/CocoaPods',
+        targetPath: p.join(homePath, 'Library/Caches/CocoaPods'),
+        icon: CupertinoIcons.cube_box_fill,
+        accentColor: const Color(0xFFFF375F),
+      ),
+      CacheItem(
+        type: CacheCategoryType.gradle,
+        title: 'Android Gradle キャッシュ',
+        subtitle: 'Android ビルド時に蓄積された Gradle キャッシュデータ',
+        commandOrPathHint: '~/.gradle/caches',
+        targetPath: p.join(homePath, '.gradle/caches'),
+        icon: CupertinoIcons.gear_alt_fill,
+        accentColor: const Color(0xFF30D158),
+      ),
+      CacheItem(
+        type: CacheCategoryType.pubCache,
+        title: 'Dart / Flutter パッケージキャッシュ',
+        subtitle: 'pub.dev から取得したパッケージのローカルキャッシュ',
+        commandOrPathHint: 'dart pub cache clean -f (~/.pub-cache)',
+        targetPath: p.join(homePath, '.pub-cache'),
+        icon: CupertinoIcons.layers_alt_fill,
+        accentColor: const Color(0xFF64D2FF),
+      ),
+      CacheItem(
+        type: CacheCategoryType.flutterBuildDirs,
+        title: 'Flutter プロジェクトの build/ ディレクトリ',
+        subtitle: '指定フォルダ配下の全 Flutter プロジェクトの build/ を一括検索・削除',
+        commandOrPathHint: p.join(
+          _shortenHome(projectsRoot),
+          '**/build',
+        ),
+        targetPath: projectsRoot,
+        icon: CupertinoIcons.folder_fill_badge_minus,
+        accentColor: const Color(0xFFFF9F0A),
+      ),
+    ];
+  }
+
+  String _shortenHome(String fullPath) {
+    if (homePath.isNotEmpty && fullPath.startsWith(homePath)) {
+      return '~${fullPath.substring(homePath.length)}';
+    }
+    return fullPath;
+  }
+
+  /// Mac 本体のストレージ使用状況を `df -k /` で取得
+  Future<DiskSpaceInfo?> fetchDiskSpaceInfo() async {
+    try {
+      final result = await Process.run('df', ['-k', '/']);
+      if (result.exitCode != 0) return null;
+
+      final lines = (result.stdout as String).trim().split('\n');
+      if (lines.length < 2) return null;
+
+      // APFS の場合や通常のマウントの解析
+      final parts = lines.last.trim().split(RegExp(r'\s+'));
+      if (parts.length < 4) return null;
+
+      final totalKb = int.tryParse(parts[1]);
+      final availKb = int.tryParse(parts[3]);
+      if (totalKb == null || availKb == null) return null;
+
+      return DiskSpaceInfo(
+        totalBytes: totalKb * 1024,
+        availableBytes: availKb * 1024,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 単一項目のサイズを非同期（Isolate 併用）でスキャン
+  Future<ScanResult> scanItem(CacheItem item) async {
+    final targetPath = item.targetPath;
+    if (targetPath == null || targetPath.isEmpty) {
+      return const ScanResult(sizeBytes: 0, exists: false);
+    }
+
+    if (item.type == CacheCategoryType.flutterBuildDirs) {
+      return _scanFlutterBuildDirectories(targetPath);
+    }
+
+    final exists = await Directory(targetPath).exists();
+    if (!exists) {
+      return const ScanResult(
+        sizeBytes: 0,
+        exists: false,
+        statusMessage: 'ディレクトリが存在しません',
+      );
+    }
+
+    final sizeBytes = await _computeDirectorySize(targetPath);
+    return ScanResult(
+      sizeBytes: sizeBytes,
+      exists: true,
+      statusMessage: sizeBytes == 0 ? 'クリーンな状態です' : null,
+    );
+  }
+
+  /// `du -sk` を優先して高速計測し、失敗時は Isolate で再帰計測
+  Future<int> _computeDirectorySize(String dirPath) async {
+    try {
+      final result = await Process.run('du', ['-sk', dirPath]);
+      if (result.exitCode == 0) {
+        final output = (result.stdout as String).trim();
+        if (output.isNotEmpty) {
+          final firstToken = output.split(RegExp(r'\s+')).first;
+          final kb = int.tryParse(firstToken);
+          if (kb != null) {
+            return kb * 1024;
+          }
+        }
+      }
+    } catch (_) {
+      // フォールバックへ
+    }
+
+    return Isolate.run(() => _calculateSizeInIsolate(dirPath));
+  }
+
+  /// Isolate 上で指定フォルダ配下の Flutter プロジェクトの `build/` を探索しサイズ計測
+  Future<ScanResult> _scanFlutterBuildDirectories(String rootPath) async {
+    final rootDir = Directory(rootPath);
+    if (!await rootDir.exists()) {
+      return const ScanResult(
+        sizeBytes: 0,
+        exists: false,
+        statusMessage: '指定フォルダが存在しません',
+      );
+    }
+
+    final buildDirs = await Isolate.run(
+      () => _findFlutterBuildDirsInIsolate(rootPath),
+    );
+
+    if (buildDirs.isEmpty) {
+      return const ScanResult(
+        sizeBytes: 0,
+        exists: true,
+        discoveredPaths: [],
+        statusMessage: '対象の build/ フォルダは見つかりませんでした',
+      );
+    }
+
+    int totalBytes = 0;
+    for (final dir in buildDirs) {
+      totalBytes += await _computeDirectorySize(dir);
+    }
+
+    return ScanResult(
+      sizeBytes: totalBytes,
+      exists: true,
+      discoveredPaths: buildDirs,
+      statusMessage: '${buildDirs.length} 個のプロジェクトの build/ を検出',
+    );
+  }
+
+  /// 指定項目をクリーンアップ（削除またはコマンド実行）
+  Future<String> cleanItem(CacheItem item) async {
+    switch (item.type) {
+      case CacheCategoryType.xcodeDerivedData:
+      case CacheCategoryType.iosDeviceSupport:
+      case CacheCategoryType.gradle:
+        final path = item.targetPath;
+        if (path == null) return '対象パスが未設定です';
+        await _deleteDirectoryContents(path);
+        return 'キャッシュファイルを削除しました';
+
+      case CacheCategoryType.iosSimulators:
+        final result = await _runCommandWithUserPath(
+          'xcrun',
+          ['simctl', 'erase', 'all'],
+        );
+        if (result.exitCode != 0) {
+          throw Exception(
+            'xcrun simctl erase all に失敗しました: ${result.stderr}'.trim(),
+          );
+        }
+        return '全シミュレータを初期状態にリセットしました';
+
+      case CacheCategoryType.cocoapods:
+        // pod cache clean --all を試行しつつ、~/Library/Caches/CocoaPods の中身も確実に削除
+        try {
+          await _runCommandWithUserPath('pod', ['cache', 'clean', '--all']);
+        } catch (_) {
+          // pod コマンドが無い環境でもフォルダ削除を実行
+        }
+        final path = item.targetPath;
+        if (path != null) {
+          await _deleteDirectoryContents(path);
+        }
+        return 'CocoaPods キャッシュを削除しました';
+
+      case CacheCategoryType.pubCache:
+        // dart pub cache clean -f を試行し、非対応環境や失敗時は ~/.pub-cache の中身を削除
+        bool cleanedByCmd = false;
+        try {
+          final res = await _runCommandWithUserPath(
+            'dart',
+            ['pub', 'cache', 'clean', '-f'],
+          );
+          if (res.exitCode == 0) {
+            cleanedByCmd = true;
+          }
+        } catch (_) {}
+
+        if (!cleanedByCmd && item.targetPath != null) {
+          await _deleteDirectoryContents(item.targetPath!);
+        }
+        return 'Dart / Flutter パッケージキャッシュを削除しました';
+
+      case CacheCategoryType.flutterBuildDirs:
+        final dirs = item.discoveredPaths;
+        int deletedCount = 0;
+        for (final dirPath in dirs) {
+          final dir = Directory(dirPath);
+          if (await dir.exists()) {
+            await dir.delete(recursive: true);
+            deletedCount++;
+          }
+        }
+        return '$deletedCount 個の build/ ディレクトリを削除しました';
+    }
+  }
+
+  /// ディレクトリ自体は残し、中身（サブディレクトリ・ファイル）を Isolate で安全に全削除
+  Future<void> _deleteDirectoryContents(String dirPath) async {
+    await Isolate.run(() {
+      final dir = Directory(dirPath);
+      if (!dir.existsSync()) return;
+      for (final entity in dir.listSync(followLinks: false)) {
+        try {
+          entity.deleteSync(recursive: true);
+        } catch (_) {
+          // ロック中ファイルなどはスキップして続行
+        }
+      }
+    });
+  }
+
+  /// macOS GUI アプリからでも Homebrew / Flutter / CocoaPods 等のパスが通るように環境変数を補完して実行
+  Future<ProcessResult> _runCommandWithUserPath(
+    String executable,
+    List<String> arguments,
+  ) async {
+    final currentPath = Platform.environment['PATH'] ?? '/usr/bin:/bin';
+    final extraPaths = [
+      '/opt/homebrew/bin',
+      '/usr/local/bin',
+      '/usr/bin',
+      '/bin',
+      '/usr/sbin',
+      '/sbin',
+      if (homePath.isNotEmpty) p.join(homePath, '.pub-cache/bin'),
+      if (homePath.isNotEmpty) p.join(homePath, 'fvm/default/bin'),
+      if (homePath.isNotEmpty) p.join(homePath, 'development/flutter/bin'),
+      if (homePath.isNotEmpty) p.join(homePath, 'flutter/bin'),
+    ];
+    final mergedPath = {...extraPaths, ...currentPath.split(':')}.join(':');
+
+    return Process.run(
+      executable,
+      arguments,
+      environment: {
+        ...Platform.environment,
+        'PATH': mergedPath,
+      },
+    );
+  }
+}
+
+/// Isolate 用: ディレクトリサイズを再帰計算
+int _calculateSizeInIsolate(String dirPath) {
+  final dir = Directory(dirPath);
+  if (!dir.existsSync()) return 0;
+  int total = 0;
+  try {
+    for (final entity
+        in dir.listSync(recursive: true, followLinks: false)) {
+      if (entity is File) {
+        try {
+          total += entity.lengthSync();
+        } catch (_) {}
+      }
+    }
+  } catch (_) {}
+  return total;
+}
+
+/// Isolate 用: 指定ルート配下の Flutter プロジェクト（`pubspec.yaml` と `build/` を持つフォルダ）を検索
+List<String> _findFlutterBuildDirsInIsolate(String rootPath) {
+  final rootDir = Directory(rootPath);
+  if (!rootDir.existsSync()) return const [];
+
+  final foundBuildDirs = <String>[];
+  const ignoredDirNames = {
+    '.git',
+    '.dart_tool',
+    '.gradle',
+    '.idea',
+    '.vscode',
+    'node_modules',
+    'Pods',
+    'Library',
+    'Applications',
+    '.Trash',
+  };
+
+  void walk(Directory current, int depth) {
+    if (depth > 6) return; // 深すぎる階層はパフォーマンス保護のため制限
+
+    List<FileSystemEntity> children;
+    try {
+      children = current.listSync(followLinks: false);
+    } catch (_) {
+      return;
+    }
+
+    bool hasPubspec = false;
+    Directory? buildDir;
+    final subDirs = <Directory>[];
+
+    for (final child in children) {
+      final base = p.basename(child.path);
+      if (child is File && base == 'pubspec.yaml') {
+        hasPubspec = true;
+      } else if (child is Directory) {
+        if (base == 'build') {
+          buildDir = child;
+        } else if (!base.startsWith('.') && !ignoredDirNames.contains(base)) {
+          subDirs.add(child);
+        }
+      }
+    }
+
+    if (hasPubspec && buildDir != null) {
+      foundBuildDirs.add(buildDir.path);
+    }
+
+    for (final sub in subDirs) {
+      walk(sub, depth + 1);
+    }
+  }
+
+  walk(rootDir, 0);
+  return foundBuildDirs;
+}
