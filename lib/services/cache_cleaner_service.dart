@@ -36,7 +36,7 @@ class CacheCleanerService {
     return homePath;
   }
 
-  /// 初期のキャッシュ項目一覧を生成
+  /// 初期のキャッシュ項目一覧を生成（全13項目）
   List<CacheItem> createInitialItems({String? customProjectsRoot}) {
     final projectsRoot = customProjectsRoot ?? defaultProjectsRoot;
     return [
@@ -50,6 +50,15 @@ class CacheCleanerService {
         accentColor: const Color(0xFF0A84FF),
       ),
       CacheItem(
+        type: CacheCategoryType.xcodeArchives,
+        title: 'Xcode Archives（過去のビルドアーカイブ）',
+        subtitle: 'リリースや配布用に作成された過去の .xcarchive ファイル群',
+        commandOrPathHint: '~/Library/Developer/Xcode/Archives/*',
+        targetPath: p.join(homePath, 'Library/Developer/Xcode/Archives'),
+        icon: CupertinoIcons.archivebox_fill,
+        accentColor: const Color(0xFF32ADE6),
+      ),
+      CacheItem(
         type: CacheCategoryType.iosSimulators,
         title: 'iOS シミュレータのキャッシュ・データ',
         subtitle: '全シミュレータを工場出荷状態にリセット (xcrun simctl erase all)',
@@ -61,6 +70,17 @@ class CacheCleanerService {
         accentColor: const Color(0xFF5E5CE6),
       ),
       CacheItem(
+        type: CacheCategoryType.iosUnavailableSimulators,
+        title: '不要な iOS シミュレータ・キャッシュ削除',
+        subtitle:
+            '現在の Xcode で使えない古いシミュレータの削除と CoreSimulator キャッシュの掃除',
+        commandOrPathHint:
+            'xcrun simctl delete unavailable + ~/Library/Developer/CoreSimulator/Caches',
+        targetPath: p.join(homePath, 'Library/Developer/CoreSimulator/Caches'),
+        icon: CupertinoIcons.trash_slash_fill,
+        accentColor: const Color(0xFFAF52DE),
+      ),
+      CacheItem(
         type: CacheCategoryType.iosDeviceSupport,
         title: 'iOS DeviceSupport（古い実機シンボルデータ）',
         subtitle: '接続した iOS 実機のデバッグシンボルキャッシュ',
@@ -69,6 +89,15 @@ class CacheCleanerService {
             p.join(homePath, 'Library/Developer/Xcode/iOS DeviceSupport'),
         icon: CupertinoIcons.memories,
         accentColor: const Color(0xFFBF5AF2),
+      ),
+      CacheItem(
+        type: CacheCategoryType.swiftPackageManager,
+        title: 'Swift Package Manager (SPM) キャッシュ',
+        subtitle: 'Swift パッケージのリポジトリ・ビルドキャッシュ',
+        commandOrPathHint: '~/Library/Caches/org.swift.swiftpm',
+        targetPath: p.join(homePath, 'Library/Caches/org.swift.swiftpm'),
+        icon: CupertinoIcons.flame_fill,
+        accentColor: const Color(0xFFFF6961),
       ),
       CacheItem(
         type: CacheCategoryType.cocoapods,
@@ -87,6 +116,15 @@ class CacheCleanerService {
         targetPath: p.join(homePath, '.gradle/caches'),
         icon: CupertinoIcons.gear_alt_fill,
         accentColor: const Color(0xFF30D158),
+      ),
+      CacheItem(
+        type: CacheCategoryType.gradleWrapperDists,
+        title: 'Gradle Wrapper（古い Gradle 本体バージョン）',
+        subtitle: 'プロジェクトごとに自動ダウンロードされた各バージョンの Gradle 本体',
+        commandOrPathHint: '~/.gradle/wrapper/dists',
+        targetPath: p.join(homePath, '.gradle/wrapper/dists'),
+        icon: CupertinoIcons.tray_full_fill,
+        accentColor: const Color(0xFF28CD41),
       ),
       CacheItem(
         type: CacheCategoryType.pubCache,
@@ -109,6 +147,25 @@ class CacheCleanerService {
         icon: CupertinoIcons.folder_fill_badge_minus,
         accentColor: const Color(0xFFFF9F0A),
       ),
+      CacheItem(
+        type: CacheCategoryType.homebrewCache,
+        title: 'Homebrew キャッシュ',
+        subtitle: 'brew install / upgrade でダウンロードされたボトル・アーカイブキャッシュ',
+        commandOrPathHint: 'brew cleanup -s (~/Library/Caches/Homebrew)',
+        targetPath: p.join(homePath, 'Library/Caches/Homebrew'),
+        icon: CupertinoIcons.bag_fill,
+        accentColor: const Color(0xFFFFB340),
+      ),
+      CacheItem(
+        type: CacheCategoryType.nodePackageCache,
+        title: 'npm / Yarn / pnpm キャッシュ',
+        subtitle: 'Node.js パッケージマネージャ（npm・Yarn・pnpm）のキャッシュ一括削除',
+        commandOrPathHint:
+            '~/.npm/_cacache, ~/Library/Caches/Yarn, ~/Library/pnpm/store',
+        targetPath: p.join(homePath, '.npm/_cacache'),
+        icon: CupertinoIcons.cube_fill,
+        accentColor: const Color(0xFFFF453A),
+      ),
     ];
   }
 
@@ -119,6 +176,14 @@ class CacheCleanerService {
     return fullPath;
   }
 
+  /// Node.js 系キャッシュの候補ディレクトリ一覧
+  List<String> get _nodeCacheCandidatePaths => [
+        p.join(homePath, '.npm/_cacache'),
+        p.join(homePath, 'Library/Caches/Yarn'),
+        p.join(homePath, 'Library/pnpm/store'),
+        p.join(homePath, '.pnpm-store'),
+      ];
+
   /// Mac 本体のストレージ使用状況を `df -k /` で取得
   Future<DiskSpaceInfo?> fetchDiskSpaceInfo() async {
     try {
@@ -128,7 +193,6 @@ class CacheCleanerService {
       final lines = (result.stdout as String).trim().split('\n');
       if (lines.length < 2) return null;
 
-      // APFS の場合や通常のマウントの解析
       final parts = lines.last.trim().split(RegExp(r'\s+'));
       if (parts.length < 4) return null;
 
@@ -147,13 +211,25 @@ class CacheCleanerService {
 
   /// 単一項目のサイズを非同期（Isolate 併用）でスキャン
   Future<ScanResult> scanItem(CacheItem item) async {
+    if (item.type == CacheCategoryType.flutterBuildDirs) {
+      final targetPath = item.targetPath;
+      if (targetPath == null || targetPath.isEmpty) {
+        return const ScanResult(sizeBytes: 0, exists: false);
+      }
+      return _scanFlutterBuildDirectories(targetPath);
+    }
+
+    if (item.type == CacheCategoryType.nodePackageCache) {
+      return _scanMultipleDirectories(_nodeCacheCandidatePaths);
+    }
+
+    if (item.type == CacheCategoryType.iosUnavailableSimulators) {
+      return _scanUnavailableSimulatorsAndCache(item.targetPath);
+    }
+
     final targetPath = item.targetPath;
     if (targetPath == null || targetPath.isEmpty) {
       return const ScanResult(sizeBytes: 0, exists: false);
-    }
-
-    if (item.type == CacheCategoryType.flutterBuildDirs) {
-      return _scanFlutterBuildDirectories(targetPath);
     }
 
     final exists = await Directory(targetPath).exists();
@@ -170,6 +246,79 @@ class CacheCleanerService {
       sizeBytes: sizeBytes,
       exists: true,
       statusMessage: sizeBytes == 0 ? 'クリーンな状態です' : null,
+    );
+  }
+
+  /// 不要なシミュレータ数と CoreSimulator/Caches の合計サイズをスキャン
+  Future<ScanResult> _scanUnavailableSimulatorsAndCache(
+    String? cachePath,
+  ) async {
+    int totalBytes = 0;
+    bool exists = false;
+    int unavailableCount = 0;
+
+    if (cachePath != null && await Directory(cachePath).exists()) {
+      exists = true;
+      totalBytes += await _computeDirectorySize(cachePath);
+    }
+
+    try {
+      final res = await _runCommandWithUserPath(
+        'xcrun',
+        ['simctl', 'list', 'devices', 'unavailable'],
+      );
+      if (res.exitCode == 0) {
+        exists = true;
+        final lines = (res.stdout as String).split('\n');
+        for (final line in lines) {
+          if (line.contains('unavailable')) {
+            unavailableCount++;
+          }
+        }
+      }
+    } catch (_) {}
+
+    String? statusMsg;
+    if (unavailableCount > 0) {
+      statusMsg = '利用不可なシミュレータ $unavailableCount 台を検出';
+    } else if (totalBytes == 0) {
+      statusMsg = '不要なシミュレータ・キャッシュはありません';
+    }
+
+    return ScanResult(
+      sizeBytes: totalBytes,
+      exists: exists,
+      statusMessage: statusMsg,
+    );
+  }
+
+  /// 複数候補ディレクトリの合算スキャン（npm / Yarn / pnpm 用）
+  Future<ScanResult> _scanMultipleDirectories(List<String> paths) async {
+    int totalBytes = 0;
+    final foundPaths = <String>[];
+
+    for (final dirPath in paths) {
+      if (await Directory(dirPath).exists()) {
+        foundPaths.add(dirPath);
+        totalBytes += await _computeDirectorySize(dirPath);
+      }
+    }
+
+    if (foundPaths.isEmpty) {
+      return const ScanResult(
+        sizeBytes: 0,
+        exists: false,
+        discoveredPaths: [],
+        statusMessage: 'ディレクトリが存在しません',
+      );
+    }
+
+    final labels = foundPaths.map((p) => _shortenHome(p)).join(', ');
+    return ScanResult(
+      sizeBytes: totalBytes,
+      exists: true,
+      discoveredPaths: foundPaths,
+      statusMessage: totalBytes > 0 ? '検出: $labels' : 'クリーンな状態です',
     );
   }
 
@@ -235,8 +384,11 @@ class CacheCleanerService {
   Future<String> cleanItem(CacheItem item) async {
     switch (item.type) {
       case CacheCategoryType.xcodeDerivedData:
+      case CacheCategoryType.xcodeArchives:
       case CacheCategoryType.iosDeviceSupport:
+      case CacheCategoryType.swiftPackageManager:
       case CacheCategoryType.gradle:
+      case CacheCategoryType.gradleWrapperDists:
         final path = item.targetPath;
         if (path == null) return '対象パスが未設定です';
         await _deleteDirectoryContents(path);
@@ -254,13 +406,23 @@ class CacheCleanerService {
         }
         return '全シミュレータを初期状態にリセットしました';
 
+      case CacheCategoryType.iosUnavailableSimulators:
+        try {
+          await _runCommandWithUserPath(
+            'xcrun',
+            ['simctl', 'delete', 'unavailable'],
+          );
+        } catch (_) {}
+        final cachePath = item.targetPath;
+        if (cachePath != null) {
+          await _deleteDirectoryContents(cachePath);
+        }
+        return '不要なシミュレータと CoreSimulator キャッシュを削除しました';
+
       case CacheCategoryType.cocoapods:
-        // pod cache clean --all を試行しつつ、~/Library/Caches/CocoaPods の中身も確実に削除
         try {
           await _runCommandWithUserPath('pod', ['cache', 'clean', '--all']);
-        } catch (_) {
-          // pod コマンドが無い環境でもフォルダ削除を実行
-        }
+        } catch (_) {}
         final path = item.targetPath;
         if (path != null) {
           await _deleteDirectoryContents(path);
@@ -268,7 +430,6 @@ class CacheCleanerService {
         return 'CocoaPods キャッシュを削除しました';
 
       case CacheCategoryType.pubCache:
-        // dart pub cache clean -f を試行し、非対応環境や失敗時は ~/.pub-cache の中身を削除
         bool cleanedByCmd = false;
         try {
           final res = await _runCommandWithUserPath(
@@ -296,6 +457,25 @@ class CacheCleanerService {
           }
         }
         return '$deletedCount 個の build/ ディレクトリを削除しました';
+
+      case CacheCategoryType.homebrewCache:
+        try {
+          await _runCommandWithUserPath('brew', ['cleanup', '-s']);
+        } catch (_) {}
+        final path = item.targetPath;
+        if (path != null) {
+          await _deleteDirectoryContents(path);
+        }
+        return 'Homebrew キャッシュを削除しました';
+
+      case CacheCategoryType.nodePackageCache:
+        final targets = item.discoveredPaths.isNotEmpty
+            ? item.discoveredPaths
+            : _nodeCacheCandidatePaths;
+        for (final dirPath in targets) {
+          await _deleteDirectoryContents(dirPath);
+        }
+        return 'npm / Yarn / pnpm キャッシュを削除しました';
     }
   }
 
@@ -383,7 +563,7 @@ List<String> _findFlutterBuildDirsInIsolate(String rootPath) {
   };
 
   void walk(Directory current, int depth) {
-    if (depth > 6) return; // 深すぎる階層はパフォーマンス保護のため制限
+    if (depth > 6) return;
 
     List<FileSystemEntity> children;
     try {

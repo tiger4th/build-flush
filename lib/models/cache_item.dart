@@ -3,12 +3,18 @@ import 'package:flutter/material.dart';
 /// キャッシュ項目の種別
 enum CacheCategoryType {
   xcodeDerivedData,
+  xcodeArchives,
   iosSimulators,
+  iosUnavailableSimulators,
   iosDeviceSupport,
+  swiftPackageManager,
   cocoapods,
   gradle,
+  gradleWrapperDists,
   pubCache,
   flutterBuildDirs,
+  homebrewCache,
+  nodePackageCache,
 }
 
 /// Mac 本体のディスク容量情報
@@ -63,11 +69,14 @@ class CacheItem {
   final String? statusMessage;
   final String? errorMessage;
 
+  bool get isCommandAlwaysExecutable =>
+      type == CacheCategoryType.iosSimulators ||
+      type == CacheCategoryType.iosUnavailableSimulators;
+
   bool get canClean =>
       !isScanning &&
       !isCleaning &&
-      (sizeBytes > 0 ||
-          (type == CacheCategoryType.iosSimulators && exists));
+      (sizeBytes > 0 || (isCommandAlwaysExecutable && exists));
 
   CacheItem copyWith({
     String? title,

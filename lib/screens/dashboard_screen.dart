@@ -147,11 +147,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final item = _items[index];
     if (!item.canClean || _isAnyCleaning) return;
 
+    String detailMessage;
+    if (item.type == CacheCategoryType.iosSimulators) {
+      detailMessage =
+          'すべての iOS シミュレータのデータが工場出荷状態にリセットされます（xcrun simctl erase all）。\n削減見込み: ${formatBytes(item.sizeBytes)}';
+    } else if (item.type == CacheCategoryType.xcodeArchives) {
+      detailMessage =
+          '対象パス: ${item.commandOrPathHint}\n削減見込み: ${formatBytes(item.sizeBytes)}\n\n※過去のリリースビルドの .xcarchive（dSYM 等を含む）が削除されます。問題ない場合のみ実行してください。';
+    } else {
+      detailMessage =
+          '対象パス: ${item.commandOrPathHint}\n削減見込み: ${formatBytes(item.sizeBytes)}\n\n削除しても次回のビルド・実行時に必要なファイルは自動再生成されます。';
+    }
+
     final confirmed = await _showConfirmDialog(
       title: '「${item.title}」をクリーンアップしますか？',
-      message: item.type == CacheCategoryType.iosSimulators
-          ? 'すべての iOS シミュレータのデータが工場出荷状態にリセットされます（xcrun simctl erase all）。\n削減見込み: ${formatBytes(item.sizeBytes)}'
-          : '対象パス: ${item.commandOrPathHint}\n削減見込み: ${formatBytes(item.sizeBytes)}\n\n削除しても次回のビルド時に必要なファイルは自動再生成されます。',
+      message: detailMessage,
       confirmLabel: '削除する',
     );
     if (confirmed != true || !mounted) return;
