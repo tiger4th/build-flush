@@ -472,7 +472,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ],
           ),
           const SizedBox(height: 16),
-          // ストレージバーカード
+          // ストレージバーカード（マルチセグメント内訳表示）
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
             decoration: BoxDecoration(
@@ -482,89 +482,175 @@ class _DashboardScreenState extends State<DashboardScreen> {
               borderRadius: BorderRadius.circular(11),
               border: Border.all(color: borderColor),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+            child: Builder(
+              builder: (context) {
+                final totalBytes = disk?.totalBytes ?? 0;
+                final usedBytes = disk?.usedBytes ?? 0;
+                final detectedCacheBytes =
+                    _totalDetectedBytes.clamp(0, usedBytes);
+                final selectedCacheBytes =
+                    _selectedBytes.clamp(0, detectedCacheBytes);
+                final unselectedCacheBytes =
+                    (detectedCacheBytes - selectedCacheBytes)
+                        .clamp(0, detectedCacheBytes);
+                final otherUsedBytes =
+                    (usedBytes - detectedCacheBytes).clamp(0, usedBytes);
+
+                final cacheOfTotalPct = totalBytes > 0
+                    ? (_totalDetectedBytes / totalBytes * 100)
+                    : 0.0;
+                final cacheOfUsedPct = usedBytes > 0
+                    ? (_totalDetectedBytes / usedBytes * 100)
+                    : 0.0;
+
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(
-                      CupertinoIcons.device_laptop,
-                      size: 16,
-                      color: isDark ? Colors.white70 : Colors.black87,
-                    ),
-                    const SizedBox(width: 8),
-                    const Text(
-                      'Mac ストレージ状況 (Macintosh HD)',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const Spacer(),
-                    if (disk != null)
-                      Text(
-                        '空き容量: ${formatBytes(disk.availableBytes)} / 総容量: ${formatBytes(disk.totalBytes)} （使用率 ${(usedRatio * 100).toStringAsFixed(1)}%）',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w500,
+                    Row(
+                      children: [
+                        Icon(
+                          CupertinoIcons.device_laptop,
+                          size: 16,
                           color: isDark ? Colors.white70 : Colors.black87,
                         ),
-                      )
-                    else
-                      const Text(
-                        'ストレージ情報を取得中...',
-                        style: TextStyle(fontSize: 12),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: LinearProgressIndicator(
-                    value: disk != null ? usedRatio : null,
-                    minHeight: 9,
-                    backgroundColor: isDark
-                        ? Colors.white.withValues(alpha: 0.1)
-                        : Colors.black.withValues(alpha: 0.08),
-                    valueColor: AlwaysStoppedAnimation<Color>(
-                      usedRatio > 0.85
-                          ? const Color(0xFFFF453A)
-                          : usedRatio > 0.70
-                              ? const Color(0xFFFF9F0A)
-                              : const Color(0xFF0A84FF),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    _buildLegendDot(
-                      color: const Color(0xFF0A84FF),
-                      label: disk != null
-                          ? '使用済み: ${formatBytes(disk.usedBytes)}'
-                          : '使用済み: --',
-                      isDark: isDark,
-                    ),
-                    const SizedBox(width: 18),
-                    _buildLegendDot(
-                      color: const Color(0xFFFF9F0A),
-                      label:
-                          '検出された開発キャッシュ合計: ${formatBytes(_totalDetectedBytes)}',
-                      isDark: isDark,
-                    ),
-                    const Spacer(),
-                    if (disk != null)
-                      Text(
-                        '利用可能: ${formatBytes(disk.availableBytes)}',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: const Color(0xFF30D158),
+                        const SizedBox(width: 8),
+                        const Text(
+                          'Mac ストレージ状況 (Macintosh HD)',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
+                        const Spacer(),
+                        if (disk != null)
+                          Text(
+                            '空き容量: ${formatBytes(disk.availableBytes)} / 総容量: ${formatBytes(disk.totalBytes)} （使用率 ${(usedRatio * 100).toStringAsFixed(1)}%）',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                              color: isDark ? Colors.white70 : Colors.black87,
+                            ),
+                          )
+                        else
+                          const Text(
+                            'ストレージ情報を取得中...',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    // マルチセグメントバー
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: SizedBox(
+                        height: 11,
+                        child: disk == null || totalBytes <= 0
+                            ? LinearProgressIndicator(
+                                backgroundColor: isDark
+                                    ? Colors.white.withValues(alpha: 0.1)
+                                    : Colors.black.withValues(alpha: 0.08),
+                              )
+                            : LayoutBuilder(
+                                builder: (context, constraints) {
+                                  final maxW = constraints.maxWidth;
+                                  final otherW =
+                                      (otherUsedBytes / totalBytes) * maxW;
+                                  final unselectedCacheW =
+                                      (unselectedCacheBytes / totalBytes) *
+                                          maxW;
+                                  final selectedCacheW =
+                                      (selectedCacheBytes / totalBytes) * maxW;
+
+                                  return Container(
+                                    color: isDark
+                                        ? Colors.white.withValues(alpha: 0.1)
+                                        : Colors.black.withValues(alpha: 0.08),
+                                    child: Row(
+                                      children: [
+                                        if (otherW > 0)
+                                          Tooltip(
+                                            message:
+                                                'その他の使用領域: ${formatBytes(otherUsedBytes)}',
+                                            child: AnimatedContainer(
+                                              duration: const Duration(
+                                                milliseconds: 250,
+                                              ),
+                                              width: otherW,
+                                              color: const Color(0xFF0A84FF),
+                                            ),
+                                          ),
+                                        if (unselectedCacheW > 0)
+                                          Tooltip(
+                                            message:
+                                                '開発キャッシュ（未選択）: ${formatBytes(unselectedCacheBytes)}',
+                                            child: AnimatedContainer(
+                                              duration: const Duration(
+                                                milliseconds: 250,
+                                              ),
+                                              width: unselectedCacheW,
+                                              color: const Color(0xFFFF9F0A),
+                                            ),
+                                          ),
+                                        if (selectedCacheW > 0)
+                                          Tooltip(
+                                            message:
+                                                '選択中の削除対象キャッシュ: ${formatBytes(selectedCacheBytes)}',
+                                            child: AnimatedContainer(
+                                              duration: const Duration(
+                                                milliseconds: 250,
+                                              ),
+                                              width: selectedCacheW,
+                                              color: const Color(0xFF30D158),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
                       ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        _buildLegendDot(
+                          color: const Color(0xFF0A84FF),
+                          label: disk != null
+                              ? 'その他の使用済み: ${formatBytes(otherUsedBytes)}'
+                              : 'その他の使用済み: --',
+                          isDark: isDark,
+                        ),
+                        const SizedBox(width: 16),
+                        _buildLegendDot(
+                          color: const Color(0xFFFF9F0A),
+                          label: disk != null
+                              ? '対象キャッシュ合計: ${formatBytes(_totalDetectedBytes)}（総容量の ${cacheOfTotalPct.toStringAsFixed(1)}% / 使用領域の ${cacheOfUsedPct.toStringAsFixed(1)}%）'
+                              : '対象キャッシュ合計: ${formatBytes(_totalDetectedBytes)}',
+                          isDark: isDark,
+                        ),
+                        if (_selectedBytes > 0) ...[
+                          const SizedBox(width: 16),
+                          _buildLegendDot(
+                            color: const Color(0xFF30D158),
+                            label: '選択中: ${formatBytes(_selectedBytes)}',
+                            isDark: isDark,
+                          ),
+                        ],
+                        const Spacer(),
+                        if (disk != null)
+                          Text(
+                            '空き: ${formatBytes(disk.availableBytes)}',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: isDark ? Colors.white70 : Colors.black87,
+                            ),
+                          ),
+                      ],
+                    ),
                   ],
-                ),
-              ],
+                );
+              },
             ),
           ),
         ],
