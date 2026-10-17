@@ -640,8 +640,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildListToolbar(bool isDark, bool allCleanableSelected) {
+    final hasCleanable = _items.any((e) => e.canClean);
     final hasRecommended =
         _items.any((e) => e.isRecommendedForQuickClean);
+    final hasAnySelected = _selectedCount > 0;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 14, 24, 6),
@@ -675,20 +677,36 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             ),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 4),
           TextButton.icon(
-            onPressed: (_isAnyScanning || _isAnyCleaning)
+            onPressed: (_isAnyScanning ||
+                    _isAnyCleaning ||
+                    !hasCleanable ||
+                    allCleanableSelected)
                 ? null
-                : () => _toggleSelectAll(!allCleanableSelected),
-            icon: Icon(
-              allCleanableSelected
-                  ? CupertinoIcons.checkmark_square_fill
-                  : CupertinoIcons.square,
+                : () => _toggleSelectAll(true),
+            icon: const Icon(
+              CupertinoIcons.checkmark_square,
               size: 16,
             ),
-            label: Text(
-              allCleanableSelected ? 'すべての選択を解除' : 'すべて選択',
-              style: const TextStyle(fontSize: 12.5),
+            label: const Text(
+              'すべて選択',
+              style: TextStyle(fontSize: 12.5),
+            ),
+          ),
+          const SizedBox(width: 4),
+          TextButton.icon(
+            onPressed:
+                (_isAnyScanning || _isAnyCleaning || !hasAnySelected)
+                    ? null
+                    : () => _toggleSelectAll(false),
+            icon: const Icon(
+              CupertinoIcons.clear,
+              size: 15,
+            ),
+            label: const Text(
+              '選択解除',
+              style: TextStyle(fontSize: 12.5),
             ),
           ),
         ],
