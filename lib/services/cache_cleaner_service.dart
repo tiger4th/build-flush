@@ -327,10 +327,25 @@ class CacheCleanerService {
         ['simctl', 'list', 'devices', 'unavailable'],
       );
       if (res.exitCode == 0) {
+        final udidRegex = RegExp(
+          r'([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})',
+        );
         final lines = (res.stdout as String).split('\n');
         for (final line in lines) {
           if (line.contains('unavailable')) {
             unavailableCount++;
+            final match = udidRegex.firstMatch(line);
+            if (match != null) {
+              final udid = match.group(1)!;
+              final devDir = p.join(
+                homePath,
+                'Library/Developer/CoreSimulator/Devices',
+                udid,
+              );
+              if (await Directory(devDir).exists()) {
+                totalBytes += await _computeDirectorySize(devDir);
+              }
+            }
           }
         }
       }
@@ -350,7 +365,7 @@ class CacheCleanerService {
 
     return ScanResult(
       sizeBytes: totalBytes,
-      exists: exists && (unavailableCount > 0 || olderCacheDirs.isNotEmpty),
+      exists: exists,
       discoveredPaths: olderCacheDirs,
       statusMessage: statusMsg,
     );

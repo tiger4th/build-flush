@@ -128,14 +128,7 @@ class CacheItem {
   /// アイコンやステータス表示に使うアクセントカラーは影響度バッジの色と統一
   Color get accentColor => impactLevel.color;
 
-  bool get isCommandAlwaysExecutable =>
-      type == CacheCategoryType.iosSimulators ||
-      type == CacheCategoryType.iosUnavailableSimulators;
-
-  bool get canClean =>
-      !isScanning &&
-      !isCleaning &&
-      (sizeBytes > 0 || (isCommandAlwaysExecutable && exists));
+  bool get canClean => !isScanning && !isCleaning && sizeBytes > 0;
 
   /// 「推奨項目のみ選択」の対象かどうか（🟢 推奨・再生成なし のみ）
   bool get isRecommendedForQuickClean =>
