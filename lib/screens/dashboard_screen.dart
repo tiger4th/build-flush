@@ -148,43 +148,60 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (!item.canClean || _isAnyCleaning) return;
 
     String detailMessage;
+    List<String> targetList = const [];
+    final home = _service.homePath;
+
+    List<String> formatPaths(List<String> paths) {
+      return paths.map((path) {
+        if (home.isNotEmpty && path.startsWith(home)) {
+          return '~${path.substring(home.length)}';
+        }
+        return path;
+      }).toList();
+    }
+
     if (item.type == CacheCategoryType.iosSimulators) {
       detailMessage =
-          'すべての iOS シミュレータのデータが工場出荷状態にリセットされます（xcrun simctl erase all）。\n削減見込み: ${formatBytes(item.sizeBytes)}';
+          'すべての iOS シミュレータのデータが工場出荷状態にリセットされます。\n削減見込み: ${formatBytes(item.sizeBytes)}';
+      targetList = [
+        'xcrun simctl erase all',
+        '~/Library/Developer/CoreSimulator/Devices',
+      ];
     } else if (item.type == CacheCategoryType.iosDeviceSupport ||
         item.type == CacheCategoryType.gradleWrapperDists ||
         item.type == CacheCategoryType.xcodeArchives) {
-      final home = _service.homePath;
-      final previewList = item.discoveredPaths.take(10).map((path) {
-        if (home.isNotEmpty && path.startsWith(home)) {
-          return '・~${path.substring(home.length)}';
-        }
-        return '・$path';
-      }).join('\n');
-      final moreCount = item.discoveredPaths.length - 10;
-      final moreText = moreCount > 0 ? '\n…他 $moreCount 件' : '';
       detailMessage =
-          '最新の 1 件は自動で保護し、以下の古い ${item.discoveredPaths.length} 件を削除します（削減見込み: ${formatBytes(item.sizeBytes)}）:\n\n$previewList$moreText';
+          '最新の 1 件は自動で保護し、以下の古い ${item.discoveredPaths.length} 件を削除します（削減見込み: ${formatBytes(item.sizeBytes)}）:';
+      targetList = formatPaths(item.discoveredPaths);
     } else if (item.type == CacheCategoryType.flutterBuildDirs) {
-      final home = _service.homePath;
-      final previewList = item.discoveredPaths.take(10).map((path) {
-        if (home.isNotEmpty && path.startsWith(home)) {
-          return '・~${path.substring(home.length)}';
-        }
-        return '・$path';
-      }).join('\n');
-      final moreCount = item.discoveredPaths.length - 10;
-      final moreText = moreCount > 0 ? '\n…他 $moreCount 件' : '';
       detailMessage =
-          '以下の ${item.discoveredPaths.length} 個の build/ ディレクトリを削除します（削減見込み: ${formatBytes(item.sizeBytes)}）:\n\n$previewList$moreText';
+          '以下の ${item.discoveredPaths.length} 個の build/ ディレクトリを削除します（削減見込み: ${formatBytes(item.sizeBytes)}）:';
+      targetList = formatPaths(item.discoveredPaths);
+    } else if (item.type == CacheCategoryType.iosUnavailableSimulators) {
+      detailMessage =
+          '不要なシミュレータと古い dyld 共有キャッシュを削除します（削減見込み: ${formatBytes(item.sizeBytes)}）:';
+      targetList = [
+        'xcrun simctl delete unavailable',
+        ...formatPaths(item.discoveredPaths),
+      ];
+    } else if (item.discoveredPaths.isNotEmpty) {
+      detailMessage =
+          '削減見込み: ${formatBytes(item.sizeBytes)}\n削除しても次回のビルド・実行時に必要なファイルは自動再生成されます。';
+      targetList = formatPaths(item.discoveredPaths);
     } else {
       detailMessage =
-          '対象パス: ${item.commandOrPathHint}\n削減見込み: ${formatBytes(item.sizeBytes)}\n\n削除しても次回のビルド・実行時に必要なファイルは自動再生成されます。';
+          '削減見込み: ${formatBytes(item.sizeBytes)}\n削除しても次回のビルド・実行時に必要なファイルは自動再生成されます。';
+      // カンマ区切りや ' / ' 区切りのヒント文字列は1行ずつ縦並びに分割
+      targetList = item.commandOrPathHint
+          .split(RegExp(r'\s*,\s*|\s+/\s+|\s+\+\s+'))
+          .where((s) => s.trim().isNotEmpty)
+          .toList();
     }
 
     final confirmed = await _showConfirmDialog(
       title: '「${item.title}」をクリーンアップしますか？',
       message: detailMessage,
+      items: targetList,
       confirmLabel: '削除する',
     );
     if (confirmed != true || !mounted) return;
@@ -202,12 +219,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
     if (selectedIndices.isEmpty || _isAnyCleaning) return;
 
-    final names =
-        selectedIndices.map((i) => '・${_items[i].title}').join('\n');
+    final names = selectedIndices
+        .map(
+          (i) =>
+              '${_items[i].title}  (${formatBytes(_items[i].sizeBytes)})',
+        )
+        .toList();
     final confirmed = await _showConfirmDialog(
       title: '選択した ${selectedIndices.length} 項目を一括クリーンアップしますか？',
       message:
-          '以下のキャッシュ・一時データを削除します（合計 約 ${formatBytes(_selectedBytes)}）:\n\n$names',
+          '以下のキャッシュ・一時データを削除します（合計 約 ${formatBytes(_selectedBytes)}）:',
+      items: names,
       confirmLabel: '一括クリーンアップを実行',
     );
     if (confirmed != true || !mounted) return;
@@ -279,30 +301,156 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Future<bool?> _showConfirmDialog({
     required String title,
     required String message,
+    List<String> items = const [],
     required String confirmLabel,
   }) {
-    return showCupertinoDialog<bool>(
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final dialogBg =
+        isDark ? const Color(0xFF25272F) : Colors.white;
+    final borderColor = isDark
+        ? Colors.white.withValues(alpha: 0.12)
+        : Colors.black.withValues(alpha: 0.1);
+
+    return showDialog<bool>(
       context: context,
-      builder: (ctx) => CupertinoAlertDialog(
-        title: Text(title),
-        content: Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Text(
-            message,
-            style: const TextStyle(height: 1.4),
+      builder: (ctx) => Dialog(
+        backgroundColor: dialogBg,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: borderColor),
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minWidth: 560,
+            maxWidth: 660,
+            maxHeight: 520,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 22, 24, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFF453A).withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: const Icon(
+                        CupertinoIcons.trash_fill,
+                        color: Color(0xFFFF453A),
+                        size: 18,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        title,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  message,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    height: 1.45,
+                    color: isDark ? Colors.white70 : Colors.black87,
+                  ),
+                ),
+                if (items.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Flexible(
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? Colors.black.withValues(alpha: 0.28)
+                            : const Color(0xFFF5F6F8),
+                        borderRadius: BorderRadius.circular(9),
+                        border: Border.all(color: borderColor),
+                      ),
+                      child: SingleChildScrollView(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (final itemText in items)
+                              Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 3),
+                                child: Text(
+                                  itemText,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontFamily: 'Menlo',
+                                    color: isDark
+                                        ? Colors.white.withValues(alpha: 0.85)
+                                        : Colors.black87,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 20),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    OutlinedButton(
+                      onPressed: () => Navigator.of(ctx).pop(false),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 12,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                      child: const Text('キャンセル'),
+                    ),
+                    const SizedBox(width: 10),
+                    FilledButton(
+                      onPressed: () => Navigator.of(ctx).pop(true),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFFFF453A),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 12,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                      child: Text(
+                        confirmLabel,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
-        actions: [
-          CupertinoDialogAction(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('キャンセル'),
-          ),
-          CupertinoDialogAction(
-            isDestructiveAction: true,
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(confirmLabel),
-          ),
-        ],
       ),
     );
   }
