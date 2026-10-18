@@ -44,7 +44,7 @@ class CacheCleanerService {
       CacheItem(
         type: CacheCategoryType.iosDeviceSupport,
         title: 'iOS DeviceSupport（古い実機シンボルデータ）',
-        subtitle: '接続した iOS 実機のデバッグシンボルキャッシュ',
+        subtitle: '接続した iOS 実機のシンボルキャッシュ（最新 1 バージョンは自動で保護）',
         commandOrPathHint: '~/Library/Developer/Xcode/iOS DeviceSupport',
         targetPath:
             p.join(homePath, 'Library/Developer/Xcode/iOS DeviceSupport'),
@@ -65,7 +65,7 @@ class CacheCleanerService {
       CacheItem(
         type: CacheCategoryType.gradleWrapperDists,
         title: 'Gradle Wrapper（古い Gradle 本体バージョン）',
-        subtitle: 'プロジェクトごとに自動ダウンロードされた各バージョンの Gradle 本体',
+        subtitle: '自動ダウンロードされた過去の Gradle 本体（最新 1 バージョンは自動で保護）',
         commandOrPathHint: '~/.gradle/wrapper/dists',
         targetPath: p.join(homePath, '.gradle/wrapper/dists'),
         icon: CupertinoIcons.tray_full_fill,
@@ -156,7 +156,7 @@ class CacheCleanerService {
       CacheItem(
         type: CacheCategoryType.xcodeArchives,
         title: 'Xcode Archives（過去のビルドアーカイブ）',
-        subtitle: 'リリースや配布用に作成された過去の .xcarchive ファイル群',
+        subtitle: '過去の .xcarchive ファイル群（最新のアーカイブ 1 件は自動で保護）',
         commandOrPathHint: '~/Library/Developer/Xcode/Archives/*',
         targetPath: p.join(homePath, 'Library/Developer/Xcode/Archives'),
         icon: CupertinoIcons.archivebox_fill,
@@ -232,6 +232,26 @@ class CacheCleanerService {
 
     if (item.type == CacheCategoryType.iosUnavailableSimulators) {
       return _scanUnavailableSimulatorsAndCache(item.targetPath);
+    }
+
+    if (item.type == CacheCategoryType.iosDeviceSupport ||
+        item.type == CacheCategoryType.gradleWrapperDists) {
+      final targetPath = item.targetPath;
+      if (targetPath == null || targetPath.isEmpty) {
+        return const ScanResult(sizeBytes: 0, exists: false);
+      }
+      return _scanVersionedSubdirectoriesKeepLatest(
+        targetPath,
+        byVersionNumber: true,
+      );
+    }
+
+    if (item.type == CacheCategoryType.xcodeArchives) {
+      final targetPath = item.targetPath;
+      if (targetPath == null || targetPath.isEmpty) {
+        return const ScanResult(sizeBytes: 0, exists: false);
+      }
+      return _scanXcodeArchivesKeepLatest(targetPath);
     }
 
     final targetPath = item.targetPath;
@@ -387,19 +407,192 @@ class CacheCleanerService {
     );
   }
 
+  /// iOS DeviceSupport や Gradle Wrapper のように直下にバージョンごとのサブディレクトリが並ぶ項目で、
+  /// 最新 1 件を保護し、古いサブディレクトリのみをスキャン対象とする
+  Future<ScanResult> _scanVersionedSubdirectoriesKeepLatest(
+    String dirPath, {
+    required bool byVersionNumber,
+  }) async {
+    final dir = Directory(dirPath);
+    if (!await dir.exists()) {
+      return const ScanResult(
+        sizeBytes: 0,
+        exists: false,
+        statusMessage: 'ディレクトリが存在しません',
+      );
+    }
+
+    final subDirs = <Directory>[];
+    await for (final entity in dir.list(followLinks: false)) {
+      if (entity is Directory && !p.basename(entity.path).startsWith('.')) {
+        subDirs.add(entity);
+      }
+    }
+
+    if (subDirs.isEmpty) {
+      return const ScanResult(
+        sizeBytes: 0,
+        exists: true,
+        discoveredPaths: [],
+        statusMessage: 'クリーンな状態です',
+      );
+    }
+
+    // ソート（降順: 先頭が最新）
+    if (byVersionNumber) {
+      subDirs.sort((a, b) {
+        final cmp = _compareVersionStrings(
+          p.basename(b.path),
+          p.basename(a.path),
+        );
+        if (cmp != 0) return cmp;
+        final bMod = b.statSync().modified;
+        final aMod = a.statSync().modified;
+        return bMod.compareTo(aMod);
+      });
+    } else {
+      subDirs.sort(
+        (a, b) => b.statSync().modified.compareTo(a.statSync().modified),
+      );
+    }
+
+    final latestName = p.basename(subDirs.first.path);
+    if (subDirs.length == 1) {
+      return ScanResult(
+        sizeBytes: 0,
+        exists: true,
+        discoveredPaths: const [],
+        statusMessage: '最新 ($latestName) のみ存在するため保護されています',
+      );
+    }
+
+    final olderPaths = subDirs.skip(1).map((d) => d.path).toList();
+    int totalBytes = 0;
+    for (final oldPath in olderPaths) {
+      totalBytes += await _computeDirectorySize(oldPath);
+    }
+
+    return ScanResult(
+      sizeBytes: totalBytes,
+      exists: true,
+      discoveredPaths: olderPaths,
+      statusMessage:
+          '最新 ($latestName) を保護・古い ${olderPaths.length} 件が削除対象',
+    );
+  }
+
+  /// Xcode Archives (`~/Library/Developer/Xcode/Archives/YYYY-MM-DD/*.xcarchive`) を検索し、
+  /// 作成・更新日時が最も新しい `.xcarchive` 1 件を保護して残りを削除対象にする
+  Future<ScanResult> _scanXcodeArchivesKeepLatest(String archivesRoot) async {
+    final dir = Directory(archivesRoot);
+    if (!await dir.exists()) {
+      return const ScanResult(
+        sizeBytes: 0,
+        exists: false,
+        statusMessage: 'ディレクトリが存在しません',
+      );
+    }
+
+    final archiveDirs = <Directory>[];
+    await for (final dateEntity in dir.list(followLinks: false)) {
+      if (dateEntity is Directory &&
+          !p.basename(dateEntity.path).startsWith('.')) {
+        if (dateEntity.path.endsWith('.xcarchive')) {
+          archiveDirs.add(dateEntity);
+        } else {
+          await for (final child in dateEntity.list(followLinks: false)) {
+            if (child is Directory && child.path.endsWith('.xcarchive')) {
+              archiveDirs.add(child);
+            }
+          }
+        }
+      }
+    }
+
+    if (archiveDirs.isEmpty) {
+      return const ScanResult(
+        sizeBytes: 0,
+        exists: true,
+        discoveredPaths: [],
+        statusMessage: 'クリーンな状態です',
+      );
+    }
+
+    archiveDirs.sort(
+      (a, b) => b.statSync().modified.compareTo(a.statSync().modified),
+    );
+
+    final latestName = p.basename(archiveDirs.first.path);
+    if (archiveDirs.length == 1) {
+      return ScanResult(
+        sizeBytes: 0,
+        exists: true,
+        discoveredPaths: const [],
+        statusMessage: '最新 ($latestName) のみ存在するため保護されています',
+      );
+    }
+
+    final olderPaths = archiveDirs.skip(1).map((d) => d.path).toList();
+    int totalBytes = 0;
+    for (final oldPath in olderPaths) {
+      totalBytes += await _computeDirectorySize(oldPath);
+    }
+
+    return ScanResult(
+      sizeBytes: totalBytes,
+      exists: true,
+      discoveredPaths: olderPaths,
+      statusMessage:
+          '最新 ($latestName) を保護・古い ${olderPaths.length} 件が削除対象',
+    );
+  }
+
+  /// 文字列中の数値トークン（例: `17.5.1` や `gradle-8.10.2-all`）を自然順比較
+  int _compareVersionStrings(String a, String b) {
+    final numRegex = RegExp(r'\d+');
+    final aNums =
+        numRegex.allMatches(a).map((m) => int.parse(m.group(0)!)).toList();
+    final bNums =
+        numRegex.allMatches(b).map((m) => int.parse(m.group(0)!)).toList();
+
+    final len = aNums.length < bNums.length ? aNums.length : bNums.length;
+    for (int i = 0; i < len; i++) {
+      if (aNums[i] != bNums[i]) {
+        return aNums[i].compareTo(bNums[i]);
+      }
+    }
+    return aNums.length.compareTo(bNums.length);
+  }
+
   /// 指定項目をクリーンアップ（削除またはコマンド実行）
   Future<String> cleanItem(CacheItem item) async {
     switch (item.type) {
       case CacheCategoryType.xcodeDerivedData:
-      case CacheCategoryType.xcodeArchives:
-      case CacheCategoryType.iosDeviceSupport:
       case CacheCategoryType.swiftPackageManager:
       case CacheCategoryType.gradle:
-      case CacheCategoryType.gradleWrapperDists:
         final path = item.targetPath;
         if (path == null) return '対象パスが未設定です';
         await _deleteDirectoryContents(path);
         return 'キャッシュファイルを削除しました';
+
+      case CacheCategoryType.iosDeviceSupport:
+      case CacheCategoryType.gradleWrapperDists:
+      case CacheCategoryType.xcodeArchives:
+        final dirs = item.discoveredPaths;
+        int deletedCount = 0;
+        for (final dirPath in dirs) {
+          final dir = Directory(dirPath);
+          if (await dir.exists()) {
+            await dir.delete(recursive: true);
+            deletedCount++;
+          }
+        }
+        // Xcode Archives で空になった日付フォルダも整理
+        if (item.type == CacheCategoryType.xcodeArchives &&
+            item.targetPath != null) {
+          await _removeEmptySubdirectories(item.targetPath!);
+        }
+        return '最新版を保護し、古い $deletedCount 件を削除しました';
 
       case CacheCategoryType.iosSimulators:
         final result = await _runCommandWithUserPath(
@@ -483,6 +676,25 @@ class CacheCleanerService {
           await _deleteDirectoryContents(dirPath);
         }
         return 'npm / Yarn / pnpm キャッシュを削除しました';
+    }
+  }
+
+  /// 空になったサブディレクトリ（Archives の日付フォルダなど）を削除
+  Future<void> _removeEmptySubdirectories(String rootPath) async {
+    final root = Directory(rootPath);
+    if (!await root.exists()) return;
+    await for (final entity in root.list(followLinks: false)) {
+      if (entity is Directory) {
+        try {
+          final children = await entity
+              .list(followLinks: false)
+              .where((e) => !p.basename(e.path).startsWith('.'))
+              .toList();
+          if (children.isEmpty) {
+            await entity.delete(recursive: true);
+          }
+        } catch (_) {}
+      }
     }
   }
 

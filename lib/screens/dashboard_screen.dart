@@ -151,9 +151,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (item.type == CacheCategoryType.iosSimulators) {
       detailMessage =
           'すべての iOS シミュレータのデータが工場出荷状態にリセットされます（xcrun simctl erase all）。\n削減見込み: ${formatBytes(item.sizeBytes)}';
-    } else if (item.type == CacheCategoryType.xcodeArchives) {
+    } else if (item.type == CacheCategoryType.iosDeviceSupport ||
+        item.type == CacheCategoryType.gradleWrapperDists ||
+        item.type == CacheCategoryType.xcodeArchives) {
+      final home = _service.homePath;
+      final previewList = item.discoveredPaths.take(10).map((path) {
+        if (home.isNotEmpty && path.startsWith(home)) {
+          return '・~${path.substring(home.length)}';
+        }
+        return '・$path';
+      }).join('\n');
+      final moreCount = item.discoveredPaths.length - 10;
+      final moreText = moreCount > 0 ? '\n…他 $moreCount 件' : '';
       detailMessage =
-          '対象パス: ${item.commandOrPathHint}\n削減見込み: ${formatBytes(item.sizeBytes)}\n\n※過去のリリースビルドの .xcarchive（dSYM 等を含む）が削除されます。問題ない場合のみ実行してください。';
+          '最新の 1 件は自動で保護し、以下の古い ${item.discoveredPaths.length} 件を削除します（削減見込み: ${formatBytes(item.sizeBytes)}）:\n\n$previewList$moreText';
     } else if (item.type == CacheCategoryType.flutterBuildDirs) {
       final home = _service.homePath;
       final previewList = item.discoveredPaths.take(10).map((path) {
