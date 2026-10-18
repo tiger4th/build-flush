@@ -53,9 +53,9 @@ class CacheCleanerService {
       ),
       CacheItem(
         type: CacheCategoryType.iosUnavailableSimulators,
-        title: '不要な iOS シミュレータ・キャッシュ削除',
+        title: '不要な iOS シミュレータ・古い dyld キャッシュ削除',
         subtitle:
-            '現在の Xcode で使えない古いシミュレータの削除と CoreSimulator キャッシュの掃除',
+            '使えない古いシミュレータの削除と古い dyld 共有キャッシュの掃除（最新 OS 分は自動保護）',
         commandOrPathHint:
             'xcrun simctl delete unavailable + ~/Library/Developer/CoreSimulator/Caches',
         targetPath: p.join(homePath, 'Library/Developer/CoreSimulator/Caches'),
@@ -276,17 +276,49 @@ class CacheCleanerService {
     );
   }
 
-  /// 不要なシミュレータ数と CoreSimulator/Caches の合計サイズをスキャン
+  /// 不要なシミュレータ数と CoreSimulator/Caches/dyld 内の古いキャッシュをスキャン（最新 OS ビルドは保護）
   Future<ScanResult> _scanUnavailableSimulatorsAndCache(
     String? cachePath,
   ) async {
     int totalBytes = 0;
     bool exists = false;
     int unavailableCount = 0;
+    final olderCacheDirs = <String>[];
 
     if (cachePath != null && await Directory(cachePath).exists()) {
       exists = true;
-      totalBytes += await _computeDirectorySize(cachePath);
+      final dyldRoot = Directory(p.join(cachePath, 'dyld'));
+      if (await dyldRoot.exists()) {
+        // dyld/<arch>/<OS_BUILD>/ の階層を走査し、各アーキテクチャごとに最新の OS ビルド 1 件を保護
+        await for (final archEntity in dyldRoot.list(followLinks: false)) {
+          if (archEntity is Directory &&
+              !p.basename(archEntity.path).startsWith('.')) {
+            final buildDirs = <Directory>[];
+            await for (final b in archEntity.list(followLinks: false)) {
+              if (b is Directory && !p.basename(b.path).startsWith('.')) {
+                buildDirs.add(b);
+              }
+            }
+            if (buildDirs.length > 1) {
+              buildDirs.sort((a, b) {
+                final cmp = _compareVersionStrings(
+                  p.basename(b.path),
+                  p.basename(a.path),
+                );
+                if (cmp != 0) return cmp;
+                return b
+                    .statSync()
+                    .modified
+                    .compareTo(a.statSync().modified);
+              });
+              for (final oldDir in buildDirs.skip(1)) {
+                olderCacheDirs.add(oldDir.path);
+                totalBytes += await _computeDirectorySize(oldDir.path);
+              }
+            }
+          }
+        }
+      }
     }
 
     try {
@@ -295,7 +327,6 @@ class CacheCleanerService {
         ['simctl', 'list', 'devices', 'unavailable'],
       );
       if (res.exitCode == 0) {
-        exists = true;
         final lines = (res.stdout as String).split('\n');
         for (final line in lines) {
           if (line.contains('unavailable')) {
@@ -305,16 +336,22 @@ class CacheCleanerService {
       }
     } catch (_) {}
 
-    String? statusMsg;
+    final parts = <String>[];
     if (unavailableCount > 0) {
-      statusMsg = '利用不可なシミュレータ $unavailableCount 台を検出';
-    } else if (totalBytes == 0) {
-      statusMsg = '不要なシミュレータ・キャッシュはありません';
+      parts.add('利用不可なシミュレータ $unavailableCount 台');
     }
+    if (olderCacheDirs.isNotEmpty) {
+      parts.add('古い dyld キャッシュ ${olderCacheDirs.length} 件（最新は保護）');
+    }
+
+    final statusMsg = parts.isNotEmpty
+        ? '${parts.join('・')}を検出'
+        : '不要なシミュレータ・古いキャッシュはありません（最新は保護）';
 
     return ScanResult(
       sizeBytes: totalBytes,
-      exists: exists,
+      exists: exists && (unavailableCount > 0 || olderCacheDirs.isNotEmpty),
+      discoveredPaths: olderCacheDirs,
       statusMessage: statusMsg,
     );
   }
@@ -613,11 +650,13 @@ class CacheCleanerService {
             ['simctl', 'delete', 'unavailable'],
           );
         } catch (_) {}
-        final cachePath = item.targetPath;
-        if (cachePath != null) {
-          await _deleteDirectoryContents(cachePath);
+        for (final dirPath in item.discoveredPaths) {
+          final dir = Directory(dirPath);
+          if (await dir.exists()) {
+            await dir.delete(recursive: true);
+          }
         }
-        return '不要なシミュレータと CoreSimulator キャッシュを削除しました';
+        return '不要なシミュレータと古い dyld キャッシュを削除しました（最新は保護）';
 
       case CacheCategoryType.cocoapods:
         try {
