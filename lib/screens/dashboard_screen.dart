@@ -142,100 +142,109 @@ class _DashboardScreenState extends State<DashboardScreen> {
     await _scanSingleIndex(index);
   }
 
+  String _shortenPath(String path) {
+    final home = _service.homePath;
+    if (home.isNotEmpty && path.startsWith(home)) {
+      return '~${path.substring(home.length)}';
+    }
+    return path;
+  }
+
+  String _toRmCommand(String path, {bool contentsOnly = false}) {
+    final shortened = _shortenPath(path);
+    final target = contentsOnly ? '$shortened/*' : shortened;
+    if (target.contains(' ')) {
+      return 'rm -rf "$target"';
+    }
+    return 'rm -rf $target';
+  }
+
+  /// 指定された項目で実際に実行される CLI コマンド一覧を生成
+  List<String> _buildCommandsForItem(CacheItem item) {
+    switch (item.type) {
+      case CacheCategoryType.iosSimulators:
+        return const ['xcrun simctl erase all'];
+
+      case CacheCategoryType.iosDeviceSupport:
+      case CacheCategoryType.gradleWrapperDists:
+      case CacheCategoryType.xcodeArchives:
+      case CacheCategoryType.flutterBuildDirs:
+        return item.discoveredPaths.map(_toRmCommand).toList();
+
+      case CacheCategoryType.iosUnavailableSimulators:
+        return [
+          'xcrun simctl delete unavailable',
+          ...item.discoveredPaths.map(_toRmCommand),
+        ];
+
+      case CacheCategoryType.homebrewCache:
+        return [
+          'brew cleanup -s',
+          if (item.targetPath != null)
+            _toRmCommand(item.targetPath!, contentsOnly: true),
+        ];
+
+      case CacheCategoryType.cocoapods:
+        return [
+          'pod cache clean --all',
+          if (item.targetPath != null)
+            _toRmCommand(item.targetPath!, contentsOnly: true),
+        ];
+
+      case CacheCategoryType.pubCache:
+        return [
+          'dart pub cache clean -f',
+          if (item.targetPath != null)
+            _toRmCommand(item.targetPath!, contentsOnly: true),
+        ];
+
+      case CacheCategoryType.nodePackageCache:
+      case CacheCategoryType.xcodeDerivedData:
+      case CacheCategoryType.swiftPackageManager:
+      case CacheCategoryType.gradle:
+        if (item.discoveredPaths.isNotEmpty) {
+          return item.discoveredPaths
+              .map((p) => _toRmCommand(p, contentsOnly: true))
+              .toList();
+        }
+        return [
+          if (item.targetPath != null)
+            _toRmCommand(item.targetPath!, contentsOnly: true)
+          else
+            item.commandOrPathHint,
+        ];
+    }
+  }
+
   /// 個別削除
   Future<void> _confirmAndCleanSingle(int index) async {
     final item = _items[index];
     if (!item.canClean || _isAnyCleaning) return;
 
     String detailMessage;
-    List<String> targetList = const [];
-    final home = _service.homePath;
-
-    String shortenPath(String path) {
-      if (home.isNotEmpty && path.startsWith(home)) {
-        return '~${path.substring(home.length)}';
-      }
-      return path;
-    }
-
-    String toRmCommand(String path, {bool contentsOnly = false}) {
-      final shortened = shortenPath(path);
-      final target = contentsOnly ? '$shortened/*' : shortened;
-      // スペースが含まれるパスはクォートで囲む（ただし先頭の ~ は展開イメージが伝わるよう扱う）
-      if (target.contains(' ')) {
-        return 'rm -rf "$target"';
-      }
-      return 'rm -rf $target';
-    }
-
     if (item.type == CacheCategoryType.iosSimulators) {
       detailMessage =
           'すべての iOS シミュレータのデータが工場出荷状態にリセットされます（削減見込み: ${formatBytes(item.sizeBytes)}）:';
-      targetList = const [
-        'xcrun simctl erase all',
-      ];
     } else if (item.type == CacheCategoryType.iosDeviceSupport ||
         item.type == CacheCategoryType.gradleWrapperDists ||
         item.type == CacheCategoryType.xcodeArchives) {
       detailMessage =
           '最新の 1 件は自動で保護し、以下の古い ${item.discoveredPaths.length} 件を削除します（削減見込み: ${formatBytes(item.sizeBytes)}）:';
-      targetList = item.discoveredPaths.map(toRmCommand).toList();
     } else if (item.type == CacheCategoryType.flutterBuildDirs) {
       detailMessage =
           '以下の ${item.discoveredPaths.length} 個の build/ ディレクトリを削除します（削減見込み: ${formatBytes(item.sizeBytes)}）:';
-      targetList = item.discoveredPaths.map(toRmCommand).toList();
     } else if (item.type == CacheCategoryType.iosUnavailableSimulators) {
       detailMessage =
           '不要なシミュレータと古い dyld 共有キャッシュを削除します（削減見込み: ${formatBytes(item.sizeBytes)}）:';
-      targetList = [
-        'xcrun simctl delete unavailable',
-        ...item.discoveredPaths.map(toRmCommand),
-      ];
-    } else if (item.type == CacheCategoryType.homebrewCache) {
-      detailMessage =
-          '削減見込み: ${formatBytes(item.sizeBytes)}\n削除しても次回のインストール時に必要なファイルのみ再取得されます。';
-      targetList = [
-        'brew cleanup -s',
-        if (item.targetPath != null)
-          toRmCommand(item.targetPath!, contentsOnly: true),
-      ];
-    } else if (item.type == CacheCategoryType.cocoapods) {
-      detailMessage =
-          '削減見込み: ${formatBytes(item.sizeBytes)}\n削除しても次回の pod install 時に必要なファイルは自動再生成されます。';
-      targetList = [
-        'pod cache clean --all',
-        if (item.targetPath != null)
-          toRmCommand(item.targetPath!, contentsOnly: true),
-      ];
-    } else if (item.type == CacheCategoryType.pubCache) {
-      detailMessage =
-          '削減見込み: ${formatBytes(item.sizeBytes)}\n削除しても次回の pub get 時に必要なパッケージは自動再取得されます。';
-      targetList = [
-        'dart pub cache clean -f',
-        if (item.targetPath != null)
-          toRmCommand(item.targetPath!, contentsOnly: true),
-      ];
-    } else if (item.discoveredPaths.isNotEmpty) {
-      detailMessage =
-          '削減見込み: ${formatBytes(item.sizeBytes)}\n削除しても次回のビルド・実行時に必要なファイルは自動再生成されます。';
-      targetList = item.discoveredPaths
-          .map((p) => toRmCommand(p, contentsOnly: true))
-          .toList();
     } else {
       detailMessage =
           '削減見込み: ${formatBytes(item.sizeBytes)}\n削除しても次回のビルド・実行時に必要なファイルは自動再生成されます。';
-      targetList = [
-        if (item.targetPath != null)
-          toRmCommand(item.targetPath!, contentsOnly: true)
-        else
-          item.commandOrPathHint,
-      ];
     }
 
     final confirmed = await _showConfirmDialog(
       title: '「${item.title}」をクリーンアップしますか？',
       message: detailMessage,
-      items: targetList,
+      items: _buildCommandsForItem(item),
       confirmLabel: '削除する',
     );
     if (confirmed != true || !mounted) return;
@@ -253,17 +262,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
     if (selectedIndices.isEmpty || _isAnyCleaning) return;
 
-    final names = selectedIndices
-        .map(
-          (i) =>
-              '${_items[i].title}  (${formatBytes(_items[i].sizeBytes)})',
-        )
-        .toList();
+    final commandLines = <String>[];
+    for (int idx = 0; idx < selectedIndices.length; idx++) {
+      final item = _items[selectedIndices[idx]];
+      if (idx > 0) {
+        commandLines.add('');
+      }
+      commandLines.add('# ${item.title} (${formatBytes(item.sizeBytes)})');
+      commandLines.addAll(_buildCommandsForItem(item));
+    }
+
     final confirmed = await _showConfirmDialog(
       title: '選択した ${selectedIndices.length} 項目を一括クリーンアップしますか？',
       message:
-          '以下のキャッシュ・一時データを削除します（合計 約 ${formatBytes(_selectedBytes)}）:',
-      items: names,
+          '以下のコマンド・削除処理を実行します（合計 約 ${formatBytes(_selectedBytes)} 削減）:',
+      items: commandLines,
       confirmLabel: '一括クリーンアップを実行',
     );
     if (confirmed != true || !mounted) return;
@@ -498,12 +511,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
       'pub',
     };
 
+    if (line.trim().isEmpty) {
+      return const SizedBox(height: 4);
+    }
+
+    if (line.startsWith('#')) {
+      return SelectableText(
+        line,
+        style: TextStyle(
+          fontSize: 11.5,
+          fontFamily: 'Menlo',
+          fontWeight: FontWeight.w600,
+          color: isDark ? Colors.white54 : Colors.black54,
+        ),
+      );
+    }
+
     final tokens = RegExp(r'"[^"]*"|\S+')
         .allMatches(line)
         .map((m) => m.group(0)!)
         .toList();
 
-    // コマンド形式でない行（一括削除時の「項目名 (サイズ)」など）はそのまま表示
     if (tokens.isEmpty || !commandNames.contains(tokens.first)) {
       return Text(
         line,
