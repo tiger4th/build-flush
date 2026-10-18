@@ -154,6 +154,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
     } else if (item.type == CacheCategoryType.xcodeArchives) {
       detailMessage =
           '対象パス: ${item.commandOrPathHint}\n削減見込み: ${formatBytes(item.sizeBytes)}\n\n※過去のリリースビルドの .xcarchive（dSYM 等を含む）が削除されます。問題ない場合のみ実行してください。';
+    } else if (item.type == CacheCategoryType.flutterBuildDirs) {
+      final home = _service.homePath;
+      final previewList = item.discoveredPaths.take(10).map((path) {
+        if (home.isNotEmpty && path.startsWith(home)) {
+          return '・~${path.substring(home.length)}';
+        }
+        return '・$path';
+      }).join('\n');
+      final moreCount = item.discoveredPaths.length - 10;
+      final moreText = moreCount > 0 ? '\n…他 $moreCount 件' : '';
+      detailMessage =
+          '以下の ${item.discoveredPaths.length} 個の build/ ディレクトリを削除します（削減見込み: ${formatBytes(item.sizeBytes)}）:\n\n$previewList$moreText';
     } else {
       detailMessage =
           '対象パス: ${item.commandOrPathHint}\n削減見込み: ${formatBytes(item.sizeBytes)}\n\n削除しても次回のビルド・実行時に必要なファイルは自動再生成されます。';

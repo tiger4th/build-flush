@@ -137,11 +137,9 @@ class CacheItem {
       !isCleaning &&
       (sizeBytes > 0 || (isCommandAlwaysExecutable && exists));
 
-  /// 「推奨項目を選択」の対象かどうか（caution と redownloadNeeded を除外）
+  /// 「推奨項目のみ選択」の対象かどうか（🟢 推奨・再生成なし のみ）
   bool get isRecommendedForQuickClean =>
-      canClean &&
-      (impactLevel == CleanupImpactLevel.recommended ||
-          impactLevel == CleanupImpactLevel.rebuildNeeded);
+      canClean && impactLevel == CleanupImpactLevel.recommended;
 
   CacheItem copyWith({
     String? title,

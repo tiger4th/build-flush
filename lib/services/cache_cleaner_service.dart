@@ -91,18 +91,6 @@ class CacheCleanerService {
         icon: CupertinoIcons.hammer_fill,
         impactLevel: CleanupImpactLevel.rebuildNeeded,
       ),
-      CacheItem(
-        type: CacheCategoryType.flutterBuildDirs,
-        title: 'Flutter プロジェクトの build/ ディレクトリ',
-        subtitle: '指定フォルダ配下の全 Flutter プロジェクトの build/ を一括検索・削除',
-        commandOrPathHint: p.join(
-          _shortenHome(projectsRoot),
-          '**/build',
-        ),
-        targetPath: projectsRoot,
-        icon: CupertinoIcons.folder_fill_badge_minus,
-        impactLevel: CleanupImpactLevel.rebuildNeeded,
-      ),
 
       // 🟠 パッケージ再取得が発生
       CacheItem(
@@ -152,7 +140,19 @@ class CacheCleanerService {
         impactLevel: CleanupImpactLevel.redownloadNeeded,
       ),
 
-      // 🔴 要確認（履歴・データ初期化）
+      // 🔴 要確認（対象パス・履歴・データ初期化の確認が必要）
+      CacheItem(
+        type: CacheCategoryType.flutterBuildDirs,
+        title: 'Flutter プロジェクトの build/ ディレクトリ',
+        subtitle: '指定フォルダ配下の全 Flutter プロジェクトの build/ を一括検索・削除',
+        commandOrPathHint: p.join(
+          _shortenHome(projectsRoot),
+          '**/build',
+        ),
+        targetPath: projectsRoot,
+        icon: CupertinoIcons.folder_fill_badge_minus,
+        impactLevel: CleanupImpactLevel.caution,
+      ),
       CacheItem(
         type: CacheCategoryType.xcodeArchives,
         title: 'Xcode Archives（過去のビルドアーカイブ）',
@@ -550,10 +550,13 @@ int _calculateSizeInIsolate(String dirPath) {
   return total;
 }
 
-/// Isolate 用: 指定ルート配下の Flutter プロジェクト（`pubspec.yaml` と `build/` を持つフォルダ）を検索
+/// Isolate 用: 指定ルート配下の Flutter プロジェクト（`pubspec.yaml` + `.dart_tool`/`.metadata` と `build/` を持つフォルダ）を検索
 List<String> _findFlutterBuildDirsInIsolate(String rootPath) {
   final rootDir = Directory(rootPath);
   if (!rootDir.existsSync()) return const [];
+
+  // 現在実行中のこのアプリ自身のバイナリが含まれる build/ フォルダは誤削除防止のため除外
+  final runningExecutable = Platform.resolvedExecutable;
 
   final foundBuildDirs = <String>[];
   const ignoredDirNames = {
@@ -580,15 +583,22 @@ List<String> _findFlutterBuildDirsInIsolate(String rootPath) {
     }
 
     bool hasPubspec = false;
+    bool hasFlutterOrDartMarker = false;
     Directory? buildDir;
     final subDirs = <Directory>[];
 
     for (final child in children) {
       final base = p.basename(child.path);
-      if (child is File && base == 'pubspec.yaml') {
-        hasPubspec = true;
+      if (child is File) {
+        if (base == 'pubspec.yaml') {
+          hasPubspec = true;
+        } else if (base == '.metadata' || base == 'pubspec.lock') {
+          hasFlutterOrDartMarker = true;
+        }
       } else if (child is Directory) {
-        if (base == 'build') {
+        if (base == '.dart_tool') {
+          hasFlutterOrDartMarker = true;
+        } else if (base == 'build') {
           buildDir = child;
         } else if (!base.startsWith('.') && !ignoredDirNames.contains(base)) {
           subDirs.add(child);
@@ -596,8 +606,11 @@ List<String> _findFlutterBuildDirsInIsolate(String rootPath) {
       }
     }
 
-    if (hasPubspec && buildDir != null) {
-      foundBuildDirs.add(buildDir.path);
+    if (hasPubspec && hasFlutterOrDartMarker && buildDir != null) {
+      // 実行中アプリのバイナリがこの build/ 配下にある場合はスキップ
+      if (!runningExecutable.startsWith('${buildDir.path}/')) {
+        foundBuildDirs.add(buildDir.path);
+      }
     }
 
     for (final sub in subDirs) {
