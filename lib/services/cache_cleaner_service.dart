@@ -36,7 +36,7 @@ class CacheCleanerService {
     return homePath;
   }
 
-  /// 初期のキャッシュ項目一覧を生成（推奨度順・全13項目）
+  /// 初期のキャッシュ項目一覧を生成（推奨度順・全18項目）
   List<CacheItem> createInitialItems({String? customProjectsRoot}) {
     final projectsRoot = customProjectsRoot ?? defaultProjectsRoot;
     return [
@@ -72,6 +72,28 @@ class CacheCleanerService {
         impactLevel: CleanupImpactLevel.recommended,
       ),
       CacheItem(
+        type: CacheCategoryType.androidStudioCache,
+        title: 'Android Studio 古いキャッシュ',
+        subtitle: '過去の Android Studio バージョンのキャッシュ（最新 1 バージョンは自動で保護）',
+        commandOrPathHint: '~/Library/Caches/Google/AndroidStudio*',
+        targetPath: p.join(homePath, 'Library/Caches/Google'),
+        icon: CupertinoIcons.wrench_fill,
+        impactLevel: CleanupImpactLevel.recommended,
+      ),
+      CacheItem(
+        type: CacheCategoryType.xcodeDocumentationCache,
+        title: 'Xcode DocumentationCache',
+        subtitle: 'Xcode のオフラインドキュメントキャッシュ（最新 1 バージョンは自動で保護）',
+        commandOrPathHint:
+            '~/Library/Caches/com.apple.dt.XCode/DocumentationCache',
+        targetPath: p.join(
+          homePath,
+          'Library/Caches/com.apple.dt.XCode/DocumentationCache',
+        ),
+        icon: CupertinoIcons.book_fill,
+        impactLevel: CleanupImpactLevel.recommended,
+      ),
+      CacheItem(
         type: CacheCategoryType.homebrewCache,
         title: 'Homebrew キャッシュ',
         subtitle: 'brew install / upgrade でダウンロードされたボトル・アーカイブキャッシュ',
@@ -91,6 +113,19 @@ class CacheCleanerService {
         icon: CupertinoIcons.hammer_fill,
         impactLevel: CleanupImpactLevel.rebuildNeeded,
       ),
+      CacheItem(
+        type: CacheCategoryType.xcodePreviews,
+        title: 'Xcode Previews（SwiftUI プレビューキャッシュ）',
+        subtitle: 'SwiftUI Previews 用の専用シミュレータ・キャッシュデータ',
+        commandOrPathHint:
+            'xcrun simctl --set previews delete all + ~/Library/Developer/Xcode/UserData/Previews',
+        targetPath: p.join(
+          homePath,
+          'Library/Developer/Xcode/UserData/Previews/Simulator Devices',
+        ),
+        icon: CupertinoIcons.wand_stars,
+        impactLevel: CleanupImpactLevel.rebuildNeeded,
+      ),
 
       // 🟠 パッケージ再取得が発生
       CacheItem(
@@ -100,6 +135,15 @@ class CacheCleanerService {
         commandOrPathHint: 'pod cache clean --all / ~/Library/Caches/CocoaPods',
         targetPath: p.join(homePath, 'Library/Caches/CocoaPods'),
         icon: CupertinoIcons.cube_box_fill,
+        impactLevel: CleanupImpactLevel.redownloadNeeded,
+      ),
+      CacheItem(
+        type: CacheCategoryType.cocoapodsRepos,
+        title: 'CocoaPods Spec リポジトリキャッシュ',
+        subtitle: '~/.cocoapods/repos 内のローカル Spec リポジトリキャッシュ',
+        commandOrPathHint: '~/.cocoapods/repos/*',
+        targetPath: p.join(homePath, '.cocoapods/repos'),
+        icon: CupertinoIcons.archivebox,
         impactLevel: CleanupImpactLevel.redownloadNeeded,
       ),
       CacheItem(
@@ -154,6 +198,15 @@ class CacheCleanerService {
         impactLevel: CleanupImpactLevel.caution,
       ),
       CacheItem(
+        type: CacheCategoryType.fvmVersions,
+        title: 'FVM（古い Flutter SDK バージョン）',
+        subtitle: '~/fvm/versions 内の過去 SDK バージョン（最新 1 件および default は自動で保護）',
+        commandOrPathHint: '~/fvm/versions/*',
+        targetPath: p.join(homePath, 'fvm/versions'),
+        icon: CupertinoIcons.square_stack_3d_down_right_fill,
+        impactLevel: CleanupImpactLevel.caution,
+      ),
+      CacheItem(
         type: CacheCategoryType.xcodeArchives,
         title: 'Xcode Archives（過去のビルドアーカイブ）',
         subtitle: '過去の .xcarchive ファイル群（最新のアーカイブ 1 件は自動で保護）',
@@ -189,6 +242,12 @@ class CacheCleanerService {
         p.join(homePath, 'Library/Caches/Yarn'),
         p.join(homePath, 'Library/pnpm/store'),
         p.join(homePath, '.pnpm-store'),
+      ];
+
+  /// Xcode DocumentationCache の候補ディレクトリ一覧
+  List<String> get _xcodeDocCacheCandidatePaths => [
+        p.join(homePath, 'Library/Caches/com.apple.dt.XCode/DocumentationCache'),
+        p.join(homePath, 'Library/Developer/Xcode/DocumentationCache'),
       ];
 
   /// Mac 本体のストレージ使用状況を `df -k /` で取得
@@ -244,6 +303,26 @@ class CacheCleanerService {
         targetPath,
         byVersionNumber: true,
       );
+    }
+
+    if (item.type == CacheCategoryType.androidStudioCache) {
+      final targetPath = item.targetPath;
+      if (targetPath == null || targetPath.isEmpty) {
+        return const ScanResult(sizeBytes: 0, exists: false);
+      }
+      return _scanAndroidStudioCachesKeepLatest(targetPath);
+    }
+
+    if (item.type == CacheCategoryType.xcodeDocumentationCache) {
+      return _scanXcodeDocumentationCachesKeepLatest();
+    }
+
+    if (item.type == CacheCategoryType.fvmVersions) {
+      final targetPath = item.targetPath;
+      if (targetPath == null || targetPath.isEmpty) {
+        return const ScanResult(sizeBytes: 0, exists: false);
+      }
+      return _scanFvmVersionsKeepLatest(targetPath);
     }
 
     if (item.type == CacheCategoryType.xcodeArchives) {
@@ -533,6 +612,219 @@ class CacheCleanerService {
     );
   }
 
+  /// `~/Library/Caches/Google/AndroidStudio*` のうち最新 1 バージョンを保護して古いものを検出
+  Future<ScanResult> _scanAndroidStudioCachesKeepLatest(
+    String googleCachePath,
+  ) async {
+    final dir = Directory(googleCachePath);
+    if (!await dir.exists()) {
+      return const ScanResult(
+        sizeBytes: 0,
+        exists: false,
+        statusMessage: 'ディレクトリが存在しません',
+      );
+    }
+
+    final studioDirs = <Directory>[];
+    await for (final entity in dir.list(followLinks: false)) {
+      if (entity is Directory &&
+          p.basename(entity.path).startsWith('AndroidStudio')) {
+        studioDirs.add(entity);
+      }
+    }
+
+    if (studioDirs.isEmpty) {
+      return const ScanResult(
+        sizeBytes: 0,
+        exists: true,
+        discoveredPaths: [],
+        statusMessage: 'Android Studio のキャッシュは見つかりませんでした',
+      );
+    }
+
+    studioDirs.sort((a, b) {
+      final cmp = _compareVersionStrings(
+        p.basename(b.path),
+        p.basename(a.path),
+      );
+      if (cmp != 0) return cmp;
+      return b.statSync().modified.compareTo(a.statSync().modified);
+    });
+
+    final latestName = p.basename(studioDirs.first.path);
+    if (studioDirs.length == 1) {
+      return ScanResult(
+        sizeBytes: 0,
+        exists: true,
+        discoveredPaths: const [],
+        statusMessage: '最新 ($latestName) のみ存在するため保護されています',
+      );
+    }
+
+    final olderPaths = studioDirs.skip(1).map((d) => d.path).toList();
+    int totalBytes = 0;
+    for (final oldPath in olderPaths) {
+      totalBytes += await _computeDirectorySize(oldPath);
+    }
+
+    return ScanResult(
+      sizeBytes: totalBytes,
+      exists: true,
+      discoveredPaths: olderPaths,
+      statusMessage:
+          '最新 ($latestName) を保護・古い ${olderPaths.length} 件が削除対象',
+    );
+  }
+
+  /// Xcode DocumentationCache 内の古いバージョンキャッシュを検出（各候補ディレクトリで最新 1 件を保護）
+  Future<ScanResult> _scanXcodeDocumentationCachesKeepLatest() async {
+    bool anyExists = false;
+    final protectedNames = <String>[];
+    final olderPaths = <String>[];
+
+    for (final candidatePath in _xcodeDocCacheCandidatePaths) {
+      final dir = Directory(candidatePath);
+      if (!await dir.exists()) continue;
+      anyExists = true;
+
+      final subDirs = <Directory>[];
+      await for (final entity in dir.list(followLinks: false)) {
+        if (entity is Directory && !p.basename(entity.path).startsWith('.')) {
+          subDirs.add(entity);
+        }
+      }
+
+      if (subDirs.isEmpty) continue;
+
+      subDirs.sort((a, b) {
+        final cmp = _compareVersionStrings(
+          p.basename(b.path),
+          p.basename(a.path),
+        );
+        if (cmp != 0) return cmp;
+        return b.statSync().modified.compareTo(a.statSync().modified);
+      });
+
+      protectedNames.add(p.basename(subDirs.first.path));
+      for (final oldDir in subDirs.skip(1)) {
+        olderPaths.add(oldDir.path);
+      }
+    }
+
+    if (!anyExists) {
+      return const ScanResult(
+        sizeBytes: 0,
+        exists: false,
+        statusMessage: 'ディレクトリが存在しません',
+      );
+    }
+
+    if (olderPaths.isEmpty) {
+      final msg = protectedNames.isNotEmpty
+          ? '最新 (${protectedNames.join(', ')}) のみ存在するため保護されています'
+          : 'クリーンな状態です';
+      return ScanResult(
+        sizeBytes: 0,
+        exists: true,
+        discoveredPaths: const [],
+        statusMessage: msg,
+      );
+    }
+
+    int totalBytes = 0;
+    for (final oldPath in olderPaths) {
+      totalBytes += await _computeDirectorySize(oldPath);
+    }
+
+    return ScanResult(
+      sizeBytes: totalBytes,
+      exists: true,
+      discoveredPaths: olderPaths,
+      statusMessage:
+          '最新 (${protectedNames.join(', ')}) を保護・古い ${olderPaths.length} 件が削除対象',
+    );
+  }
+
+  /// `~/fvm/versions` 内の古い Flutter SDK を検出（最新バージョン 1 件および `~/fvm/default` の参照先を保護）
+  Future<ScanResult> _scanFvmVersionsKeepLatest(String versionsPath) async {
+    final dir = Directory(versionsPath);
+    if (!await dir.exists()) {
+      return const ScanResult(
+        sizeBytes: 0,
+        exists: false,
+        statusMessage: 'ディレクトリが存在しません',
+      );
+    }
+
+    // ~/fvm/default シンボリックリンクが指しているバージョン名を取得
+    String? defaultVersionName;
+    try {
+      final defaultLink = Link(p.join(p.dirname(versionsPath), 'default'));
+      if (await defaultLink.exists()) {
+        final target = await defaultLink.target();
+        defaultVersionName = p.basename(target);
+      }
+    } catch (_) {}
+
+    final versionDirs = <Directory>[];
+    await for (final entity in dir.list(followLinks: false)) {
+      if (entity is Directory && !p.basename(entity.path).startsWith('.')) {
+        versionDirs.add(entity);
+      }
+    }
+
+    if (versionDirs.isEmpty) {
+      return const ScanResult(
+        sizeBytes: 0,
+        exists: true,
+        discoveredPaths: [],
+        statusMessage: 'クリーンな状態です',
+      );
+    }
+
+    versionDirs.sort((a, b) {
+      final cmp = _compareVersionStrings(
+        p.basename(b.path),
+        p.basename(a.path),
+      );
+      if (cmp != 0) return cmp;
+      return b.statSync().modified.compareTo(a.statSync().modified);
+    });
+
+    final protectedNames = <String>{p.basename(versionDirs.first.path)};
+    if (defaultVersionName != null && defaultVersionName.isNotEmpty) {
+      protectedNames.add(defaultVersionName);
+    }
+
+    final olderPaths = versionDirs
+        .where((d) => !protectedNames.contains(p.basename(d.path)))
+        .map((d) => d.path)
+        .toList();
+
+    final protectedLabel = protectedNames.join(', ');
+    if (olderPaths.isEmpty) {
+      return ScanResult(
+        sizeBytes: 0,
+        exists: true,
+        discoveredPaths: const [],
+        statusMessage: '保護対象 ($protectedLabel) のみ存在します',
+      );
+    }
+
+    int totalBytes = 0;
+    for (final oldPath in olderPaths) {
+      totalBytes += await _computeDirectorySize(oldPath);
+    }
+
+    return ScanResult(
+      sizeBytes: totalBytes,
+      exists: true,
+      discoveredPaths: olderPaths,
+      statusMessage:
+          '最新 ($protectedLabel) を保護・古い ${olderPaths.length} バージョンが削除対象',
+    );
+  }
+
   /// Xcode Archives (`~/Library/Developer/Xcode/Archives/YYYY-MM-DD/*.xcarchive`) を検索し、
   /// 作成・更新日時が最も新しい `.xcarchive` 1 件を保護して残りを削除対象にする
   Future<ScanResult> _scanXcodeArchivesKeepLatest(String archivesRoot) async {
@@ -620,6 +912,7 @@ class CacheCleanerService {
   Future<String> cleanItem(CacheItem item) async {
     switch (item.type) {
       case CacheCategoryType.xcodeDerivedData:
+      case CacheCategoryType.cocoapodsRepos:
       case CacheCategoryType.swiftPackageManager:
       case CacheCategoryType.gradle:
         final path = item.targetPath;
@@ -627,8 +920,24 @@ class CacheCleanerService {
         await _deleteDirectoryContents(path);
         return 'キャッシュファイルを削除しました';
 
+      case CacheCategoryType.xcodePreviews:
+        try {
+          await _runCommandWithUserPath(
+            'xcrun',
+            ['simctl', '--set', 'previews', 'delete', 'all'],
+          );
+        } catch (_) {}
+        final path = item.targetPath;
+        if (path != null) {
+          await _deleteDirectoryContents(path);
+        }
+        return 'Xcode Previews キャッシュを削除しました';
+
       case CacheCategoryType.iosDeviceSupport:
       case CacheCategoryType.gradleWrapperDists:
+      case CacheCategoryType.androidStudioCache:
+      case CacheCategoryType.xcodeDocumentationCache:
+      case CacheCategoryType.fvmVersions:
       case CacheCategoryType.xcodeArchives:
         final dirs = item.discoveredPaths;
         int deletedCount = 0;

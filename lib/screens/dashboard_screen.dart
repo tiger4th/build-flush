@@ -167,6 +167,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
       case CacheCategoryType.iosDeviceSupport:
       case CacheCategoryType.gradleWrapperDists:
+      case CacheCategoryType.androidStudioCache:
+      case CacheCategoryType.xcodeDocumentationCache:
+      case CacheCategoryType.fvmVersions:
       case CacheCategoryType.xcodeArchives:
       case CacheCategoryType.flutterBuildDirs:
         return item.discoveredPaths.map(_toRmCommand).toList();
@@ -175,6 +178,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
         return [
           'xcrun simctl delete unavailable',
           ...item.discoveredPaths.map(_toRmCommand),
+        ];
+
+      case CacheCategoryType.xcodePreviews:
+        return [
+          'xcrun simctl --set previews delete all',
+          if (item.targetPath != null)
+            _toRmCommand(item.targetPath!, contentsOnly: true),
         ];
 
       case CacheCategoryType.homebrewCache:
@@ -200,6 +210,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
       case CacheCategoryType.nodePackageCache:
       case CacheCategoryType.xcodeDerivedData:
+      case CacheCategoryType.cocoapodsRepos:
       case CacheCategoryType.swiftPackageManager:
       case CacheCategoryType.gradle:
         if (item.discoveredPaths.isNotEmpty) {
@@ -227,9 +238,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
           'すべての iOS シミュレータのデータが工場出荷状態にリセットされます（削減見込み: ${formatBytes(item.sizeBytes)}）:';
     } else if (item.type == CacheCategoryType.iosDeviceSupport ||
         item.type == CacheCategoryType.gradleWrapperDists ||
+        item.type == CacheCategoryType.androidStudioCache ||
+        item.type == CacheCategoryType.xcodeDocumentationCache ||
+        item.type == CacheCategoryType.fvmVersions ||
         item.type == CacheCategoryType.xcodeArchives) {
       detailMessage =
-          '最新の 1 件は自動で保護し、以下の古い ${item.discoveredPaths.length} 件を削除します（削減見込み: ${formatBytes(item.sizeBytes)}）:';
+          '最新版は自動で保護し、以下の古い ${item.discoveredPaths.length} 件を削除します（削減見込み: ${formatBytes(item.sizeBytes)}）:';
     } else if (item.type == CacheCategoryType.flutterBuildDirs) {
       detailMessage =
           '以下の ${item.discoveredPaths.length} 個の build/ ディレクトリを削除します（削減見込み: ${formatBytes(item.sizeBytes)}）:';
@@ -501,6 +515,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     const commandNames = {'rm', 'xcrun', 'pod', 'brew', 'dart'};
     const subcommands = {
       'simctl',
+      'previews',
       'erase',
       'delete',
       'all',
