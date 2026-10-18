@@ -151,51 +151,85 @@ class _DashboardScreenState extends State<DashboardScreen> {
     List<String> targetList = const [];
     final home = _service.homePath;
 
-    List<String> formatPaths(List<String> paths) {
-      return paths.map((path) {
-        if (home.isNotEmpty && path.startsWith(home)) {
-          return '~${path.substring(home.length)}';
-        }
-        return path;
-      }).toList();
+    String shortenPath(String path) {
+      if (home.isNotEmpty && path.startsWith(home)) {
+        return '~${path.substring(home.length)}';
+      }
+      return path;
+    }
+
+    String toRmCommand(String path, {bool contentsOnly = false}) {
+      final shortened = shortenPath(path);
+      final target = contentsOnly ? '$shortened/*' : shortened;
+      // スペースが含まれるパスはクォートで囲む（ただし先頭の ~ は展開イメージが伝わるよう扱う）
+      if (target.contains(' ')) {
+        return 'rm -rf "$target"';
+      }
+      return 'rm -rf $target';
     }
 
     if (item.type == CacheCategoryType.iosSimulators) {
       detailMessage =
-          'すべての iOS シミュレータのデータが工場出荷状態にリセットされます。\n削減見込み: ${formatBytes(item.sizeBytes)}';
-      targetList = [
+          'すべての iOS シミュレータのデータが工場出荷状態にリセットされます（削減見込み: ${formatBytes(item.sizeBytes)}）:';
+      targetList = const [
         'xcrun simctl erase all',
-        '~/Library/Developer/CoreSimulator/Devices',
       ];
     } else if (item.type == CacheCategoryType.iosDeviceSupport ||
         item.type == CacheCategoryType.gradleWrapperDists ||
         item.type == CacheCategoryType.xcodeArchives) {
       detailMessage =
           '最新の 1 件は自動で保護し、以下の古い ${item.discoveredPaths.length} 件を削除します（削減見込み: ${formatBytes(item.sizeBytes)}）:';
-      targetList = formatPaths(item.discoveredPaths);
+      targetList = item.discoveredPaths.map(toRmCommand).toList();
     } else if (item.type == CacheCategoryType.flutterBuildDirs) {
       detailMessage =
           '以下の ${item.discoveredPaths.length} 個の build/ ディレクトリを削除します（削減見込み: ${formatBytes(item.sizeBytes)}）:';
-      targetList = formatPaths(item.discoveredPaths);
+      targetList = item.discoveredPaths.map(toRmCommand).toList();
     } else if (item.type == CacheCategoryType.iosUnavailableSimulators) {
       detailMessage =
           '不要なシミュレータと古い dyld 共有キャッシュを削除します（削減見込み: ${formatBytes(item.sizeBytes)}）:';
       targetList = [
         'xcrun simctl delete unavailable',
-        ...formatPaths(item.discoveredPaths),
+        ...item.discoveredPaths.map(toRmCommand),
+      ];
+    } else if (item.type == CacheCategoryType.homebrewCache) {
+      detailMessage =
+          '削減見込み: ${formatBytes(item.sizeBytes)}\n削除しても次回のインストール時に必要なファイルのみ再取得されます。';
+      targetList = [
+        'brew cleanup -s',
+        if (item.targetPath != null)
+          toRmCommand(item.targetPath!, contentsOnly: true),
+      ];
+    } else if (item.type == CacheCategoryType.cocoapods) {
+      detailMessage =
+          '削減見込み: ${formatBytes(item.sizeBytes)}\n削除しても次回の pod install 時に必要なファイルは自動再生成されます。';
+      targetList = [
+        'pod cache clean --all',
+        if (item.targetPath != null)
+          toRmCommand(item.targetPath!, contentsOnly: true),
+      ];
+    } else if (item.type == CacheCategoryType.pubCache) {
+      detailMessage =
+          '削減見込み: ${formatBytes(item.sizeBytes)}\n削除しても次回の pub get 時に必要なパッケージは自動再取得されます。';
+      targetList = [
+        'dart pub cache clean -f',
+        if (item.targetPath != null)
+          toRmCommand(item.targetPath!, contentsOnly: true),
       ];
     } else if (item.discoveredPaths.isNotEmpty) {
       detailMessage =
           '削減見込み: ${formatBytes(item.sizeBytes)}\n削除しても次回のビルド・実行時に必要なファイルは自動再生成されます。';
-      targetList = formatPaths(item.discoveredPaths);
+      targetList = item.discoveredPaths
+          .map((p) => toRmCommand(p, contentsOnly: true))
+          .toList();
     } else {
       detailMessage =
           '削減見込み: ${formatBytes(item.sizeBytes)}\n削除しても次回のビルド・実行時に必要なファイルは自動再生成されます。';
-      // カンマ区切りや ' / ' 区切りのヒント文字列は1行ずつ縦並びに分割
-      targetList = item.commandOrPathHint
-          .split(RegExp(r'\s*,\s*|\s+/\s+|\s+\+\s+'))
-          .where((s) => s.trim().isNotEmpty)
-          .toList();
+      targetList = [
+        if (item.targetPath != null)
+          toRmCommand(item.targetPath!, contentsOnly: true)
+        else
+          item.commandOrPathHint,
+      ];
     }
 
     final confirmed = await _showConfirmDialog(
