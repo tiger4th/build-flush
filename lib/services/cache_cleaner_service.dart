@@ -956,6 +956,10 @@ class CacheCleanerService {
         return '最新版を保護し、古い $deletedCount 件を削除しました';
 
       case CacheCategoryType.iosSimulators:
+        // 起動中のシミュレータが存在すると erase all に失敗するため、事前にシャットダウン
+        try {
+          await _runCommandWithUserPath('xcrun', ['simctl', 'shutdown', 'all']);
+        } catch (_) {}
         final result = await _runCommandWithUserPath(
           'xcrun',
           ['simctl', 'erase', 'all'],

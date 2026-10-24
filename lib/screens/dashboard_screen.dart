@@ -163,7 +163,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
   List<String> _buildCommandsForItem(CacheItem item) {
     switch (item.type) {
       case CacheCategoryType.iosSimulators:
-        return const ['xcrun simctl erase all'];
+        return const [
+          'xcrun simctl shutdown all',
+          'xcrun simctl erase all',
+        ];
 
       case CacheCategoryType.iosDeviceSupport:
       case CacheCategoryType.gradleWrapperDists:
