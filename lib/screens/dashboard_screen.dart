@@ -11,16 +11,19 @@ class DashboardScreen extends StatefulWidget {
   const DashboardScreen({
     super.key,
     this.autoScanOnInit = true,
+    this.service,
   });
 
   final bool autoScanOnInit;
+  final CacheCleanerService? service;
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
-  final CacheCleanerService _service = CacheCleanerService();
+  late final CacheCleanerService _service =
+      widget.service ?? CacheCleanerService();
 
   late List<CacheItem> _items;
   DiskSpaceInfo? _diskSpaceInfo;
@@ -301,6 +304,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
     await _executeCleanForIndices(selectedIndices);
   }
 
+  static Set<CacheCategoryType> _relatedTypesToRescan(CacheCategoryType type) {
+    switch (type) {
+      case CacheCategoryType.iosUnavailableSimulators:
+        return const {CacheCategoryType.iosSimulators};
+      case CacheCategoryType.iosSimulators:
+        return const {CacheCategoryType.iosUnavailableSimulators};
+      default:
+        return const {};
+    }
+  }
+
   Future<void> _executeCleanForIndices(List<int> indices) async {
     int beforeBytes = 0;
     for (final i in indices) {
@@ -322,30 +336,62 @@ class _DashboardScreenState extends State<DashboardScreen> {
     for (final i in indices) {
       try {
         final msg = await _service.cleanItem(_items[i]);
-        final scanResult = await _service.scanItem(_items[i]);
+        ScanResult? scanResult;
+        try {
+          scanResult = await _service.scanItem(_items[i]);
+        } catch (_) {}
         if (!mounted) return;
         setState(() {
           _items[i] = _items[i].copyWith(
             isCleaning: false,
             isSelected: false,
-            sizeBytes: scanResult.sizeBytes,
-            exists: scanResult.exists,
-            discoveredPaths: scanResult.discoveredPaths,
+            sizeBytes: scanResult?.sizeBytes,
+            exists: scanResult?.exists,
+            discoveredPaths: scanResult?.discoveredPaths,
             statusMessage: msg,
           );
         });
       } catch (e) {
+        ScanResult? scanResult;
+        try {
+          scanResult = await _service.scanItem(_items[i]);
+        } catch (_) {}
         if (!mounted) return;
         setState(() {
-          _items[i] = _items[i].copyWith(
+          final updated = _items[i].copyWith(
             isCleaning: false,
+            sizeBytes: scanResult?.sizeBytes,
+            exists: scanResult?.exists,
+            discoveredPaths: scanResult?.discoveredPaths,
+            statusMessage: scanResult?.statusMessage,
+            clearStatusMessage: scanResult?.statusMessage == null,
             errorMessage: e.toString(),
+          );
+          _items[i] = updated.copyWith(
+            isSelected: updated.isSelected && updated.canClean,
           );
         });
       }
     }
 
-    final diskInfo = await _service.fetchDiskSpaceInfo();
+    final cleanedSet = indices.toSet();
+    final relatedTypes = <CacheCategoryType>{};
+    for (final i in indices) {
+      relatedTypes.addAll(_relatedTypesToRescan(_items[i].type));
+    }
+    final relatedIndices = <int>[
+      for (int i = 0; i < _items.length; i++)
+        if (!cleanedSet.contains(i) && relatedTypes.contains(_items[i].type)) i,
+    ];
+
+    final diskFuture = _service.fetchDiskSpaceInfo();
+    if (relatedIndices.isNotEmpty) {
+      await Future.wait([
+        for (final relIdx in relatedIndices) _scanSingleIndex(relIdx),
+      ]);
+    }
+
+    final diskInfo = await diskFuture;
     if (!mounted) return;
 
     int afterBytes = 0;

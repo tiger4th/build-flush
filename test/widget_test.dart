@@ -1,6 +1,74 @@
 import 'package:build_flush/main.dart';
 import 'package:build_flush/models/cache_item.dart';
+import 'package:build_flush/screens/dashboard_screen.dart';
+import 'package:build_flush/services/cache_cleaner_service.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+class _FakeCacheCleanerService extends CacheCleanerService {
+  _FakeCacheCleanerService({
+    required this.scanResults,
+    this.onClean,
+  });
+
+  final Map<CacheCategoryType, ScanResult> scanResults;
+  final Future<String> Function(CacheItem item)? onClean;
+  final List<CacheCategoryType> scanHistory = [];
+
+  @override
+  Future<DiskSpaceInfo?> fetchDiskSpaceInfo() async {
+    return const DiskSpaceInfo(
+      totalBytes: 500 * 1024 * 1024 * 1024,
+      availableBytes: 200 * 1024 * 1024 * 1024,
+    );
+  }
+
+  @override
+  List<CacheItem> createInitialItems({String? customProjectsRoot}) {
+    return const [
+      CacheItem(
+        type: CacheCategoryType.iosUnavailableSimulators,
+        title: '不要な iOS シミュレータ・古い dyld キャッシュ削除',
+        subtitle: 'テスト用シミュレータキャッシュ',
+        commandOrPathHint: 'xcrun simctl delete unavailable',
+        icon: CupertinoIcons.trash_slash_fill,
+        impactLevel: CleanupImpactLevel.recommended,
+      ),
+      CacheItem(
+        type: CacheCategoryType.iosSimulators,
+        title: 'iOS シミュレータのキャッシュ・データ',
+        subtitle: 'テスト用全シミュレータデータ',
+        commandOrPathHint: 'xcrun simctl erase all',
+        icon: CupertinoIcons.device_phone_portrait,
+        impactLevel: CleanupImpactLevel.caution,
+      ),
+      CacheItem(
+        type: CacheCategoryType.homebrewCache,
+        title: 'Homebrew キャッシュ',
+        subtitle: 'テスト用 Homebrew キャッシュ',
+        commandOrPathHint: 'brew cleanup -s',
+        icon: CupertinoIcons.bag_fill,
+        impactLevel: CleanupImpactLevel.recommended,
+      ),
+    ];
+  }
+
+  @override
+  Future<ScanResult> scanItem(CacheItem item) async {
+    scanHistory.add(item.type);
+    return scanResults[item.type] ??
+        const ScanResult(sizeBytes: 0, exists: false);
+  }
+
+  @override
+  Future<String> cleanItem(CacheItem item) async {
+    if (onClean != null) {
+      return onClean!(item);
+    }
+    return 'クリーンアップ完了';
+  }
+}
 
 void main() {
   test('formatBytes formats sizes into readable units', () {
@@ -18,5 +86,128 @@ void main() {
     expect(find.text('iOS DeviceSupport（古い実機シンボルデータ）'), findsOneWidget);
     expect(find.text('推奨項目のみ選択'), findsOneWidget);
     expect(find.text('🚀 選択した項目を一括クリーンアップ'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Cleaning iosUnavailableSimulators rescans iosSimulators without rescanning unrelated items',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    const gb = 1024 * 1024 * 1024;
+    late _FakeCacheCleanerService service;
+    service = _FakeCacheCleanerService(
+      scanResults: {
+        CacheCategoryType.iosUnavailableSimulators: const ScanResult(
+          sizeBytes: 2 * gb,
+          exists: true,
+        ),
+        CacheCategoryType.iosSimulators: const ScanResult(
+          sizeBytes: 5 * gb,
+          exists: true,
+        ),
+        CacheCategoryType.homebrewCache: const ScanResult(
+          sizeBytes: 1 * gb,
+          exists: true,
+        ),
+      },
+      onClean: (item) async {
+        service.scanResults[CacheCategoryType.iosUnavailableSimulators] =
+            const ScanResult(sizeBytes: 0, exists: true);
+        service.scanResults[CacheCategoryType.iosSimulators] =
+            const ScanResult(sizeBytes: 3 * gb, exists: true);
+        return '不要なシミュレータと古い dyld キャッシュを削除しました（最新は保護）';
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(home: DashboardScreen(service: service)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('5.00 GB'), findsOneWidget);
+    service.scanHistory.clear();
+
+    await tester.tap(find.text('削除').first);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('削除する'));
+    await tester.pumpAndSettle();
+
+    expect(
+      service.scanHistory,
+      containsAll([
+        CacheCategoryType.iosUnavailableSimulators,
+        CacheCategoryType.iosSimulators,
+      ]),
+    );
+    expect(
+      service.scanHistory,
+      isNot(contains(CacheCategoryType.homebrewCache)),
+    );
+    expect(find.text('3.00 GB'), findsOneWidget);
+    expect(find.text('5.00 GB'), findsNothing);
+    expect(find.text('0 MB'), findsOneWidget);
+    expect(
+      find.text('不要なシミュレータと古い dyld キャッシュを削除しました（最新は保護）'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('クリーンアップが完了しました'), findsOneWidget);
+  });
+
+  testWidgets('Rescans item and clears cleaning status when cleanItem throws',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    const mb = 1024 * 1024;
+    const gb = 1024 * mb;
+    late _FakeCacheCleanerService service;
+    service = _FakeCacheCleanerService(
+      scanResults: {
+        CacheCategoryType.iosUnavailableSimulators: const ScanResult(
+          sizeBytes: 0,
+          exists: true,
+        ),
+        CacheCategoryType.iosSimulators: const ScanResult(
+          sizeBytes: 0,
+          exists: true,
+        ),
+        CacheCategoryType.homebrewCache: const ScanResult(
+          sizeBytes: 2 * gb,
+          exists: true,
+        ),
+      },
+      onClean: (item) async {
+        service.scanResults[CacheCategoryType.homebrewCache] = const ScanResult(
+          sizeBytes: 500 * mb,
+          exists: true,
+          statusMessage: '一部ファイルが残存しています',
+        );
+        throw Exception('削除エラーが発生しました');
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(home: DashboardScreen(service: service)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('2.00 GB'), findsOneWidget);
+    service.scanHistory.clear();
+
+    await tester.tap(find.text('削除').at(2));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('削除する'));
+    await tester.pumpAndSettle();
+
+    expect(service.scanHistory, [CacheCategoryType.homebrewCache]);
+    expect(find.text('500.0 MB'), findsOneWidget);
+    expect(find.text('クリーンアップ中...'), findsNothing);
+    expect(find.text('一部ファイルが残存しています'), findsOneWidget);
+    expect(find.textContaining('削除エラーが発生しました'), findsOneWidget);
   });
 }
