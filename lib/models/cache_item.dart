@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/app_localizations.dart';
+import '../l10n/l10n_helper.dart';
+
 /// キャッシュ項目の種別
 enum CacheCategoryType {
   xcodeDerivedData,
@@ -48,31 +51,35 @@ enum CleanupImpactLevel {
 }
 
 extension CleanupImpactLevelExt on CleanupImpactLevel {
-  String get label {
+  String localizedLabel(AppLocalizations l10n) {
     switch (this) {
       case CleanupImpactLevel.recommended:
-        return '推奨・再生成なし';
+        return l10n.impactRecommendedLabel;
       case CleanupImpactLevel.rebuildNeeded:
-        return '次回ビルド時のみ再生成';
+        return l10n.impactRebuildLabel;
       case CleanupImpactLevel.redownloadNeeded:
-        return 'パッケージ再取得が発生';
+        return l10n.impactRedownloadLabel;
       case CleanupImpactLevel.caution:
-        return '要確認（履歴・データ初期化）';
+        return l10n.impactCautionLabel;
     }
   }
 
-  String get tooltip {
+  String localizedTooltip(AppLocalizations l10n) {
     switch (this) {
       case CleanupImpactLevel.recommended:
-        return '過去の不要ファイルやインストーラキャッシュのため、削除しても現在の開発作業で再生成されず安全に容量を空けられます。';
+        return l10n.impactRecommendedTooltip;
       case CleanupImpactLevel.rebuildNeeded:
-        return '過去プロジェクトの不要分は完全に消えますが、現在開発中のプロジェクトは次回ビルド時に再ビルドが走ります。';
+        return l10n.impactRebuildTooltip;
       case CleanupImpactLevel.redownloadNeeded:
-        return '古いバージョンのキャッシュは消えますが、現在使用中のパッケージは次回インストール・ビルド時に再ダウンロードされます。';
+        return l10n.impactRedownloadTooltip;
       case CleanupImpactLevel.caution:
-        return 'リリース用アーカイブ履歴の削除やシミュレータの全データ初期化を行うため、必要なデータがないか確認してから実行してください。';
+        return l10n.impactCautionTooltip;
     }
   }
+
+  String get label => localizedLabel(defaultFallbackL10n());
+
+  String get tooltip => localizedTooltip(defaultFallbackL10n());
 
   Color get color {
     switch (this) {
@@ -113,18 +120,20 @@ enum RunningDevTool {
 }
 
 extension RunningDevToolExt on RunningDevTool {
-  String get label {
+  String localizedLabel(AppLocalizations l10n) {
     switch (this) {
       case RunningDevTool.xcode:
-        return 'Xcode';
+        return l10n.toolXcode;
       case RunningDevTool.androidStudio:
-        return 'Android Studio';
+        return l10n.toolAndroidStudio;
       case RunningDevTool.gradleDaemon:
-        return 'Gradle Daemon';
+        return l10n.toolGradleDaemon;
       case RunningDevTool.androidEmulator:
-        return 'Android エミュレータ';
+        return l10n.toolAndroidEmulator;
     }
   }
+
+  String get label => localizedLabel(defaultFallbackL10n());
 
   Set<CacheCategoryType> get affectedCategories {
     switch (this) {

@@ -1,0 +1,604 @@
+{
+  "@@locale": "en",
+  "appTitle": "BuildFlush",
+  "appBadge": "macOS Developer Cleaner",
+  "appTagline": "Safely inspect and clean Xcode, iOS Simulator, CocoaPods, Gradle, and Flutter developer caches",
+  "trashModeBadge": "Trash Mode",
+  "settingsTooltip": "Settings",
+  "rescanTooltip": "Rescan (⌘R)",
+  "rescanLabel": "Rescan",
+  "scanningLabel": "Scanning...",
+  "storageTitle": "Mac Storage (Macintosh HD)",
+  "storageSummary": "Available: {available} / Total: {total} ({usedPercent}% used)",
+  "@storageSummary": {
+    "placeholders": {
+      "available": { "type": "String" },
+      "total": { "type": "String" },
+      "usedPercent": { "type": "String" }
+    }
+  },
+  "storageLoading": "Fetching storage info...",
+  "storageTooltipOtherUsed": "Other used space: {size}",
+  "@storageTooltipOtherUsed": {
+    "placeholders": { "size": { "type": "String" } }
+  },
+  "storageTooltipUnselectedCache": "Developer caches (unselected): {size}",
+  "@storageTooltipUnselectedCache": {
+    "placeholders": { "size": { "type": "String" } }
+  },
+  "storageTooltipSelectedCache": "Selected caches to clean: {size}",
+  "@storageTooltipSelectedCache": {
+    "placeholders": { "size": { "type": "String" } }
+  },
+  "legendOtherUsed": "Other used: {size}",
+  "@legendOtherUsed": {
+    "placeholders": { "size": { "type": "String" } }
+  },
+  "legendOtherUsedUnknown": "Other used: --",
+  "legendDetectedCacheWithPct": "Detected caches: {size} ({totalPct}% of total / {usedPct}% of used)",
+  "@legendDetectedCacheWithPct": {
+    "placeholders": {
+      "size": { "type": "String" },
+      "totalPct": { "type": "String" },
+      "usedPct": { "type": "String" }
+    }
+  },
+  "legendDetectedCache": "Detected caches: {size}",
+  "@legendDetectedCache": {
+    "placeholders": { "size": { "type": "String" } }
+  },
+  "legendSelected": "Selected: {size}",
+  "@legendSelected": {
+    "placeholders": { "size": { "type": "String" } }
+  },
+  "legendAvailable": "Free: {size}",
+  "@legendAvailable": {
+    "placeholders": { "size": { "type": "String" } }
+  },
+  "toolbarTitleAll": "Cleanup Targets ({count})",
+  "@toolbarTitleAll": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "toolbarTitleFiltered": "Cleanup Targets ({visible} / {total})",
+  "@toolbarTitleFiltered": {
+    "placeholders": {
+      "visible": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "selectRecommended": "Select Recommended",
+  "selectAll": "Select All",
+  "deselectAll": "Deselect All",
+  "searchHint": "Search name or path...",
+  "filterAll": "All",
+  "filterRecommended": "Recommended",
+  "filterRebuild": "Rebuild",
+  "filterRedownload": "Redownload",
+  "filterCaution": "Caution",
+  "hideZeroSize": "Hide 0 MB",
+  "sortImpactOrder": "By Impact",
+  "sortSizeDesc": "By Size",
+  "emptyFilterResult": "No items match the current filters",
+  "resetFilters": "Reset Filters",
+  "changeFolderButton": "Change Folder",
+  "pickProjectsFolderTitle": "Select parent folder containing Flutter projects",
+  "openInFinderTooltip": "Reveal in Finder",
+  "breakdownLabel": "Details ({active}/{total})",
+  "@breakdownLabel": {
+    "placeholders": {
+      "active": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "calculatingLabel": "Scanning...",
+  "deletingLabel": "Cleaning...",
+  "deleteButton": "Clean",
+  "runningToolBadge": "{tool} Running",
+  "@runningToolBadge": {
+    "placeholders": { "tool": { "type": "String" } }
+  },
+  "toolXcode": "Xcode",
+  "toolAndroidStudio": "Android Studio",
+  "toolGradleDaemon": "Gradle Daemon",
+  "toolAndroidEmulator": "Android Emulator",
+  "impactRecommendedLabel": "Recommended · Safe",
+  "impactRecommendedTooltip": "Old unused files and installer caches. Deleting them will not trigger regeneration during your active work.",
+  "impactRebuildLabel": "Rebuilt on next build",
+  "impactRebuildTooltip": "Removes leftovers from inactive projects; active projects will take longer on their next build.",
+  "impactRedownloadLabel": "Re-downloaded later",
+  "impactRedownloadTooltip": "Clears old package versions; packages used by active projects will be re-downloaded on the next install or build.",
+  "impactCautionLabel": "Review required",
+  "impactCautionTooltip": "May remove release archives or reset simulator data. Verify nothing important is needed before running.",
+  "footerSelectedPrefix": "Selected ({count}): ",
+  "@footerSelectedPrefix": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "footerReclaimable": "{size} reclaimable",
+  "@footerReclaimable": {
+    "placeholders": { "size": { "type": "String" } }
+  },
+  "cancelButton": "Cancel",
+  "cancelingButton": "Canceling...",
+  "stopButton": "Stop",
+  "stoppingButton": "Stopping...",
+  "batchProgress": "Cleaning ({processed} / {total})...",
+  "@batchProgress": {
+    "placeholders": {
+      "processed": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "batchCleanButton": "🚀 Clean Selected Items",
+  "bannerSuccess": "Cleanup completed (~{size} freed)",
+  "@bannerSuccess": {
+    "placeholders": { "size": { "type": "String" } }
+  },
+  "bannerPartialWarning": "Cleanup finished with errors ({success} succeeded / {failure} failed · ~{size} freed)",
+  "@bannerPartialWarning": {
+    "placeholders": {
+      "success": { "type": "int" },
+      "failure": { "type": "int" },
+      "size": { "type": "String" }
+    }
+  },
+  "bannerFailureWithFreed": "Cleanup failed ({failure} failed · ~{size} freed)",
+  "@bannerFailureWithFreed": {
+    "placeholders": {
+      "failure": { "type": "int" },
+      "size": { "type": "String" }
+    }
+  },
+  "bannerFailure": "Cleanup failed ({failure} error(s) — check items for details)",
+  "@bannerFailure": {
+    "placeholders": { "failure": { "type": "int" } }
+  },
+  "bannerCanceled": "Cleanup canceled ({completed} done / {remaining} remaining · ~{size} freed)",
+  "@bannerCanceled": {
+    "placeholders": {
+      "completed": { "type": "int" },
+      "remaining": { "type": "int" },
+      "size": { "type": "String" }
+    }
+  },
+  "itemCleaningStatus": "Cleaning...",
+  "itemCanceledStatus": "Canceled by user",
+  "confirmSingleTitle": "Clean \"{title}\"?",
+  "@confirmSingleTitle": {
+    "placeholders": { "title": { "type": "String" } }
+  },
+  "confirmBatchTitle": "Clean {count} selected items?",
+  "@confirmBatchTitle": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "confirmBatchMessage": "The following commands and {action} operations will run (~{size} reclaimable):",
+  "@confirmBatchMessage": {
+    "placeholders": {
+      "action": { "type": "String" },
+      "size": { "type": "String" }
+    }
+  },
+  "confirmActionTrash": "Move to Trash",
+  "confirmActionDelete": "Delete",
+  "confirmActionTrashNoun": "move-to-Trash",
+  "confirmActionDeleteNoun": "deletion",
+  "confirmBatchTrashButton": "Move Selected to Trash",
+  "confirmBatchDeleteButton": "Run Batch Cleanup",
+  "confirmRunningToolsWarning": "Running developer tools detected: {tools} — this may interrupt builds or cause file lock errors.",
+  "@confirmRunningToolsWarning": {
+    "placeholders": { "tools": { "type": "String" } }
+  },
+  "confirmTrashCliNote": "Note: Items cleaned via CLI commands are deleted directly and not moved to Trash.",
+  "fallbackRmComment": "# Fallback if command fails: {command}",
+  "@fallbackRmComment": {
+    "placeholders": { "command": { "type": "String" } }
+  },
+  "confirmActionVerbTrash": "move to Trash",
+  "confirmActionVerbDelete": "delete",
+  "confirmDetailSimulators": "All iOS Simulator data will be reset to factory state (estimated savings: {size}):",
+  "@confirmDetailSimulators": {
+    "placeholders": { "size": { "type": "String" } }
+  },
+  "confirmDetailVersioned": "The latest {keepCount} version(s) will be kept and the following {count} older item(s) will be processed ({action}, estimated savings: {size}):",
+  "@confirmDetailVersioned": {
+    "placeholders": {
+      "keepCount": { "type": "int" },
+      "count": { "type": "int" },
+      "action": { "type": "String" },
+      "size": { "type": "String" }
+    }
+  },
+  "confirmDetailRuntimes": "The latest {keepCount} runtime(s) per platform and bundled runtimes are protected. The following {count} older runtime(s) will be deleted (estimated savings: {size}):",
+  "@confirmDetailRuntimes": {
+    "placeholders": {
+      "keepCount": { "type": "int" },
+      "count": { "type": "int" },
+      "size": { "type": "String" }
+    }
+  },
+  "confirmDetailSystemImages": "System images used by existing AVDs are protected. The following {count} unused image(s) will be processed ({action}, estimated savings: {size}):",
+  "@confirmDetailSystemImages": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "action": { "type": "String" },
+      "size": { "type": "String" }
+    }
+  },
+  "confirmDetailAvdCache": "AVD instances and app data are protected. Only the following {count} snapshot/cache item(s) will be processed ({action}, estimated savings: {size}):",
+  "@confirmDetailAvdCache": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "action": { "type": "String" },
+      "size": { "type": "String" }
+    }
+  },
+  "confirmDetailBuildDirs": "The following {count} build/ directorie(s) will be processed ({action}, estimated savings: {size}):",
+  "@confirmDetailBuildDirs": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "action": { "type": "String" },
+      "size": { "type": "String" }
+    }
+  },
+  "confirmDetailDartToolBuild": "package_config.json is protected. The following {count} .dart_tool/build/ directorie(s) will be processed ({action}, estimated savings: {size}):",
+  "@confirmDetailDartToolBuild": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "action": { "type": "String" },
+      "size": { "type": "String" }
+    }
+  },
+  "confirmDetailAndroidGradleDirs": "The following {count} android/.gradle/ directorie(s) will be processed ({action}, estimated savings: {size}):",
+  "@confirmDetailAndroidGradleDirs": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "action": { "type": "String" },
+      "size": { "type": "String" }
+    }
+  },
+  "confirmDetailPodsDirs": "The following {count} Pods/ directorie(s) will be processed ({action}; restored on next pod install, estimated savings: {size}):",
+  "@confirmDetailPodsDirs": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "action": { "type": "String" },
+      "size": { "type": "String" }
+    }
+  },
+  "confirmDetailUnavailableSims": "Unavailable simulators and old dyld shared caches will be processed ({action}, estimated savings: {size}):",
+  "@confirmDetailUnavailableSims": {
+    "placeholders": {
+      "action": { "type": "String" },
+      "size": { "type": "String" }
+    }
+  },
+  "confirmDetailGeneric": "Estimated savings: {size}\nRequired files will be regenerated automatically on the next build or run.",
+  "@confirmDetailGeneric": {
+    "placeholders": { "size": { "type": "String" } }
+  },
+  "settingsTitle": "Settings",
+  "settingsMoveToTrashTitle": "Move to Trash (~/.Trash)",
+  "settingsMoveToTrashSubtitle": "Move files and folders to Trash instead of deleting permanently (CLI commands still delete directly)",
+  "settingsKeepLatestTitle": "Versions to Keep",
+  "settingsKeepLatestSubtitle": "Number of latest versions to protect for DeviceSupport, Gradle, FVM, Archives, etc.",
+  "settingsKeepLatestItem": "{count, plural, =1{1 version} other{{count} versions}}",
+  "@settingsKeepLatestItem": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "settingsProjectsRootTitle": "Flutter Projects Root Folder",
+  "settingsLanguageTitle": "Language",
+  "settingsLanguageSubtitle": "Choose the display language for BuildFlush",
+  "settingsLanguageSystem": "System Default",
+  "settingsLanguageJapanese": "日本語",
+  "settingsLanguageEnglish": "English",
+  "changeButton": "Change",
+  "saveButton": "Save",
+
+  "catIosDeviceSupportTitle": "iOS DeviceSupport (Old Symbol Data)",
+  "catIosDeviceSupportSubtitle": "Symbol caches for connected iOS devices (latest version protected automatically)",
+  "catIosUnavailableSimsTitle": "Unavailable iOS Simulators & Old dyld Caches",
+  "catIosUnavailableSimsSubtitle": "Remove unavailable simulators and old dyld shared caches (latest OS protected)",
+  "catGradleWrapperDistsTitle": "Gradle Wrapper (Old Gradle Distributions)",
+  "catGradleWrapperDistsSubtitle": "Previously downloaded Gradle distributions (latest version protected automatically)",
+  "catGradleDaemonLogsTitle": "Gradle Daemon Logs (Old Versions)",
+  "catGradleDaemonLogsSubtitle": "Historical Gradle daemon execution logs (latest version protected automatically)",
+  "catAndroidStudioCacheTitle": "Android Studio Old Caches & Logs",
+  "catAndroidStudioCacheSubtitle": "Caches and logs from previous Android Studio versions (latest version protected)",
+  "catXcodeDocCacheTitle": "Xcode DocumentationCache",
+  "catXcodeDocCacheSubtitle": "Offline Xcode documentation caches (latest version protected automatically)",
+  "catXcodeLogsTitle": "Xcode / CoreSimulator Logs",
+  "catXcodeLogsSubtitle": "Device crash logs and simulator diagnostic logs",
+  "catHomebrewCacheTitle": "Homebrew Cache",
+  "catHomebrewCacheSubtitle": "Downloaded bottle and archive caches from brew install / upgrade",
+  "catXcodeDerivedDataTitle": "Xcode DerivedData",
+  "catXcodeDerivedDataSubtitle": "Xcode intermediate build artifacts and index caches",
+  "catXcodePreviewsTitle": "Xcode Previews (SwiftUI Preview Cache)",
+  "catXcodePreviewsSubtitle": "Dedicated simulator and cache data for SwiftUI Previews",
+  "catAndroidBuildCacheTitle": "Android Build Cache",
+  "catAndroidBuildCacheSubtitle": "Build caches under ~/.android (keystores and AVDs are excluded)",
+  "catFlutterDartToolBuildTitle": "Flutter Project .dart_tool/build/",
+  "catFlutterDartToolBuildSubtitle": "build_runner caches under the selected folder (package_config.json protected)",
+  "catFlutterAndroidGradleDirsTitle": "Flutter Project android/.gradle/",
+  "catFlutterAndroidGradleDirsSubtitle": "Per-project Android Gradle caches under the selected folder",
+  "catCocoapodsTitle": "CocoaPods Cache",
+  "catCocoapodsSubtitle": "Pod specs and downloaded library caches",
+  "catCocoapodsReposTitle": "CocoaPods Spec Repo Cache",
+  "catCocoapodsReposSubtitle": "Local spec repository caches under ~/.cocoapods/repos",
+  "catSwiftPmTitle": "Swift Package Manager (SPM) Cache",
+  "catSwiftPmSubtitle": "Swift package repository and build caches",
+  "catGradleTitle": "Android Gradle Cache",
+  "catGradleSubtitle": "Accumulated Gradle dependency and build caches",
+  "catPubCacheTitle": "Dart / Flutter Package Cache",
+  "catPubCacheSubtitle": "Local cache of packages fetched from pub.dev",
+  "catNodePackageCacheTitle": "npm / Yarn / pnpm Cache",
+  "catNodePackageCacheSubtitle": "Caches for Node.js package managers (npm, Yarn, pnpm)",
+  "catFlutterBuildDirsTitle": "Flutter Project build/ Directories",
+  "catFlutterBuildDirsSubtitle": "Find and clean build/ directories across Flutter projects under the selected folder",
+  "catFlutterPodsDirsTitle": "Flutter Project ios/Pods & macos/Pods",
+  "catFlutterPodsDirsSubtitle": "Find and clean Pods/ directories (restored on next pod install)",
+  "catFvmVersionsTitle": "FVM (Old Flutter SDK Versions)",
+  "catFvmVersionsSubtitle": "Older SDK versions in ~/fvm/versions (latest, default, and channel names protected)",
+  "catXcodeArchivesTitle": "Xcode Archives (Past Build Archives)",
+  "catXcodeArchivesSubtitle": "Past .xcarchive bundles (latest archive protected automatically)",
+  "catIosSimulatorRuntimesTitle": "iOS Simulator Runtimes (Old OS Images)",
+  "catIosSimulatorRuntimesSubtitle": "Old simulator OS runtimes (latest per platform and bundled runtimes protected)",
+  "catIosSimulatorsTitle": "iOS Simulator Caches & Data",
+  "catIosSimulatorsSubtitle": "Reset all simulators to factory state (xcrun simctl erase all)",
+  "catAndroidSdkNdkTitle": "Android SDK Old NDK Versions",
+  "catAndroidSdkNdkSubtitle": "Older NDK versions (latest protected; some projects may re-download)",
+  "catAndroidSdkSystemImagesTitle": "Android SDK Unused System Images",
+  "catAndroidSdkSystemImagesSubtitle": "Only system images not referenced by any AVD (used images protected)",
+  "catAndroidAvdCacheTitle": "Android Emulator (AVD) Snapshots & Cache",
+  "catAndroidAvdCacheSubtitle": "Only snapshots and cache.img* inside AVDs (emulators and app data protected)",
+
+  "statusDirNotFound": "Directory not found",
+  "statusClean": "Already clean",
+  "statusSelectedFolderNotFound": "Selected folder does not exist",
+  "statusUnavailableCount": "{count} unavailable simulator(s)",
+  "@statusUnavailableCount": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "statusOlderDyldCount": "{count} old dyld cache(s) (latest protected)",
+  "@statusOlderDyldCount": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "statusDetectedJoined": "Detected: {items}",
+  "@statusDetectedJoined": {
+    "placeholders": { "items": { "type": "String" } }
+  },
+  "statusNoUnavailableSimulators": "No unavailable simulators or old caches (latest protected)",
+  "statusRuntimesFetchFailed": "Failed to fetch simulator runtime information",
+  "statusNoDeletableRuntimes": "No removable old runtimes{protectedSuffix}",
+  "@statusNoDeletableRuntimes": {
+    "placeholders": { "protectedSuffix": { "type": "String" } }
+  },
+  "statusProtectedParen": " (protected: {labels})",
+  "@statusProtectedParen": {
+    "placeholders": { "labels": { "type": "String" } }
+  },
+  "statusOldRuntimesDetected": "{protectedPrefix}{count} old runtime(s) ready to remove",
+  "@statusOldRuntimesDetected": {
+    "placeholders": {
+      "protectedPrefix": { "type": "String" },
+      "count": { "type": "int" }
+    }
+  },
+  "statusProtectedPrefix": "Protected: {labels} · ",
+  "@statusProtectedPrefix": {
+    "placeholders": { "labels": { "type": "String" } }
+  },
+  "statusProjectSubdirsNotFound": "No {label} folders found",
+  "@statusProjectSubdirsNotFound": {
+    "placeholders": { "label": { "type": "String" } }
+  },
+  "statusProjectSubdirsFound": "Found {count} {label} folder(s)",
+  "@statusProjectSubdirsFound": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "label": { "type": "String" }
+    }
+  },
+  "statusLatestOnlyProtected": "Protected (only latest {names} present)",
+  "@statusLatestOnlyProtected": {
+    "placeholders": { "names": { "type": "String" } }
+  },
+  "statusLatestProtectedOlderFound": "Protected ({names}) · {count} older item(s) ready to clean",
+  "@statusLatestProtectedOlderFound": {
+    "placeholders": {
+      "names": { "type": "String" },
+      "count": { "type": "int" }
+    }
+  },
+  "statusAndroidStudioNotFound": "No Android Studio caches or logs found",
+  "statusCategoryLog": "Logs",
+  "statusCategoryCache": "Caches",
+  "statusAvdReadFailedProtected": "Protected because AVD config could not be read",
+  "statusSystemImagesNotFound": "No system images found",
+  "statusAllSystemImagesUsed": "All system images ({count}) are in use by AVDs or clean",
+  "@statusAllSystemImagesUsed": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "statusSystemImagesUnusedFound": "Protected {usedCount} in use · {unusedCount} unused ready to clean",
+  "@statusSystemImagesUnusedFound": {
+    "placeholders": {
+      "usedCount": { "type": "int" },
+      "unusedCount": { "type": "int" }
+    }
+  },
+  "statusNoAvdsFound": "No AVDs found",
+  "statusAvdCachesFound": "Found {targetCount} snapshot/cache item(s) across {avdCount} AVD(s)",
+  "@statusAvdCachesFound": {
+    "placeholders": {
+      "avdCount": { "type": "int" },
+      "targetCount": { "type": "int" }
+    }
+  },
+  "statusFvmProtectedOnly": "Only protected versions present ({labels})",
+  "@statusFvmProtectedOnly": {
+    "placeholders": { "labels": { "type": "String" } }
+  },
+  "statusFvmOlderFound": "Protected ({labels}) · {count} older version(s) ready to clean",
+  "@statusFvmOlderFound": {
+    "placeholders": {
+      "labels": { "type": "String" },
+      "count": { "type": "int" }
+    }
+  },
+
+  "actionVerbDeleted": "deleted",
+  "actionVerbMovedToTrash": "moved to Trash",
+  "cleanTargetUnset": "Target path is not set",
+  "cleanCacheFilesDone": "Cache files {verb}",
+  "@cleanCacheFilesDone": {
+    "placeholders": { "verb": { "type": "String" } }
+  },
+  "cleanXcodePreviewsDone": "Xcode Previews cache {verb}",
+  "@cleanXcodePreviewsDone": {
+    "placeholders": { "verb": { "type": "String" } }
+  },
+  "cleanVersionedDone": "Protected latest version(s) and {verb} {count} older item(s)",
+  "@cleanVersionedDone": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "verb": { "type": "String" }
+    }
+  },
+  "cleanRuntimesPartialError": "Failed to delete some runtimes ({deletedCount} succeeded): {errors}",
+  "@cleanRuntimesPartialError": {
+    "placeholders": {
+      "deletedCount": { "type": "int" },
+      "errors": { "type": "String" }
+    }
+  },
+  "cleanRuntimesDone": "Deleted {count} old simulator runtime(s)",
+  "@cleanRuntimesDone": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "cleanSystemImagesDone": "Unused system images ({count}) {verb} (in-use protected)",
+  "@cleanSystemImagesDone": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "verb": { "type": "String" }
+    }
+  },
+  "cleanEmulatorRunningError": "Android Emulator is running. Please close the emulator and try again.",
+  "cleanAvdCacheDone": "{count} AVD snapshot/cache item(s) {verb}",
+  "@cleanAvdCacheDone": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "verb": { "type": "String" }
+    }
+  },
+  "cleanSimctlEraseFailed": "xcrun simctl erase all failed: {detail}",
+  "@cleanSimctlEraseFailed": {
+    "placeholders": { "detail": { "type": "String" } }
+  },
+  "cleanSimulatorsDone": "Reset all simulators to factory state",
+  "cleanSimctlDeleteUnavailableFailed": "xcrun simctl delete unavailable failed: {detail}",
+  "@cleanSimctlDeleteUnavailableFailed": {
+    "placeholders": { "detail": { "type": "String" } }
+  },
+  "cleanUnavailableSimsDone": "Unavailable simulators and old dyld caches {verb} (latest protected)",
+  "@cleanUnavailableSimsDone": {
+    "placeholders": { "verb": { "type": "String" } }
+  },
+  "cleanWithSimctlWarning": "{base} (simctl warning: {detail})",
+  "@cleanWithSimctlWarning": {
+    "placeholders": {
+      "base": { "type": "String" },
+      "detail": { "type": "String" }
+    }
+  },
+  "cleanCocoapodsDone": "CocoaPods cache {verb}",
+  "@cleanCocoapodsDone": {
+    "placeholders": { "verb": { "type": "String" } }
+  },
+  "cleanPubCacheDone": "Dart / Flutter package cache {verb}",
+  "@cleanPubCacheDone": {
+    "placeholders": { "verb": { "type": "String" } }
+  },
+  "cleanPubCacheDeleted": "Deleted Dart / Flutter package cache",
+  "cleanProjectBuildDone": "{count} build/ directorie(s) {verb}",
+  "@cleanProjectBuildDone": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "verb": { "type": "String" }
+    }
+  },
+  "cleanProjectDartToolBuildDone": "{count} .dart_tool/build/ directorie(s) {verb}",
+  "@cleanProjectDartToolBuildDone": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "verb": { "type": "String" }
+    }
+  },
+  "cleanProjectGradleDone": "{count} android/.gradle/ directorie(s) {verb}",
+  "@cleanProjectGradleDone": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "verb": { "type": "String" }
+    }
+  },
+  "cleanProjectPodsDone": "{count} Pods/ directorie(s) {verb}",
+  "@cleanProjectPodsDone": {
+    "placeholders": {
+      "count": { "type": "int" },
+      "verb": { "type": "String" }
+    }
+  },
+  "cleanHomebrewDone": "Homebrew cache {verb}",
+  "@cleanHomebrewDone": {
+    "placeholders": { "verb": { "type": "String" } }
+  },
+  "cleanXcodeLogsDone": "Xcode / CoreSimulator logs {verb}",
+  "@cleanXcodeLogsDone": {
+    "placeholders": { "verb": { "type": "String" } }
+  },
+  "cleanAndroidBuildCacheDone": "Android build cache {verb}",
+  "@cleanAndroidBuildCacheDone": {
+    "placeholders": { "verb": { "type": "String" } }
+  },
+  "cleanNodeCacheDone": "npm / Yarn / pnpm cache {verb}",
+  "@cleanNodeCacheDone": {
+    "placeholders": { "verb": { "type": "String" } }
+  },
+  "cleanPartialPathError": "Failed to {action} some items ({deleted} succeeded / {failed} failed): {sample}{suffix}",
+  "@cleanPartialPathError": {
+    "placeholders": {
+      "action": { "type": "String" },
+      "deleted": { "type": "int" },
+      "failed": { "type": "int" },
+      "sample": { "type": "String" },
+      "suffix": { "type": "String" }
+    }
+  },
+  "cleanActionLabelTrash": "move to Trash",
+  "cleanActionLabelDelete": "delete",
+  "cleanMoreSuffix": " and more",
+  "cleanAllSkippedError": "Could not {action} due to permissions or locked files ({count} skipped{cmdNote})",
+  "@cleanAllSkippedError": {
+    "placeholders": {
+      "action": { "type": "String" },
+      "count": { "type": "int" },
+      "cmdNote": { "type": "String" }
+    }
+  },
+  "cleanCmdFailureNote": " · command failed: {detail}",
+  "@cleanCmdFailureNote": {
+    "placeholders": { "detail": { "type": "String" } }
+  },
+  "cleanSkippedNote": "{count} item(s) skipped (in use or locked)",
+  "@cleanSkippedNote": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "cleanCmdWarningNote": "command warning: {detail}",
+  "@cleanCmdWarningNote": {
+    "placeholders": { "detail": { "type": "String" } }
+  },
+  "cleanWithNotes": "{base} ({notes})",
+  "@cleanWithNotes": {
+    "placeholders": {
+      "base": { "type": "String" },
+      "notes": { "type": "String" }
+    }
+  },
+  "listSeparator": ", "
+}

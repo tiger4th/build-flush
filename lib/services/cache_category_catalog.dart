@@ -1,6 +1,8 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:path/path.dart' as p;
 
+import '../l10n/app_localizations.dart';
+import '../l10n/l10n_helper.dart';
 import '../models/cache_item.dart';
 
 /// ホームディレクトリ配下のパスを `~/...` 形式へ短縮する
@@ -73,13 +75,15 @@ List<CacheItem> createInitialCacheItems({
   required String homePath,
   required String androidSdkPath,
   required String projectsRoot,
+  AppLocalizations? l10n,
 }) {
+  final t = l10n ?? defaultFallbackL10n();
   return [
     // 🟢 推奨・再生成なし
     CacheItem(
       type: CacheCategoryType.iosDeviceSupport,
-      title: 'iOS DeviceSupport（古い実機シンボルデータ）',
-      subtitle: '接続した iOS 実機のシンボルキャッシュ（最新 1 バージョンは自動で保護）',
+      title: t.catIosDeviceSupportTitle,
+      subtitle: t.catIosDeviceSupportSubtitle,
       commandOrPathHint: '~/Library/Developer/Xcode/iOS DeviceSupport',
       targetPath:
           p.join(homePath, 'Library/Developer/Xcode/iOS DeviceSupport'),
@@ -88,9 +92,8 @@ List<CacheItem> createInitialCacheItems({
     ),
     CacheItem(
       type: CacheCategoryType.iosUnavailableSimulators,
-      title: '不要な iOS シミュレータ・古い dyld キャッシュ削除',
-      subtitle:
-          '使えない古いシミュレータの削除と古い dyld 共有キャッシュの掃除（最新 OS 分は自動保護）',
+      title: t.catIosUnavailableSimsTitle,
+      subtitle: t.catIosUnavailableSimsSubtitle,
       commandOrPathHint:
           'xcrun simctl delete unavailable + ~/Library/Developer/CoreSimulator/Caches',
       targetPath: p.join(homePath, 'Library/Developer/CoreSimulator/Caches'),
@@ -99,8 +102,8 @@ List<CacheItem> createInitialCacheItems({
     ),
     CacheItem(
       type: CacheCategoryType.gradleWrapperDists,
-      title: 'Gradle Wrapper（古い Gradle 本体バージョン）',
-      subtitle: '自動ダウンロードされた過去の Gradle 本体（最新 1 バージョンは自動で保護）',
+      title: t.catGradleWrapperDistsTitle,
+      subtitle: t.catGradleWrapperDistsSubtitle,
       commandOrPathHint: '~/.gradle/wrapper/dists',
       targetPath: p.join(homePath, '.gradle/wrapper/dists'),
       icon: CupertinoIcons.tray_full_fill,
@@ -108,8 +111,8 @@ List<CacheItem> createInitialCacheItems({
     ),
     CacheItem(
       type: CacheCategoryType.gradleDaemonLogs,
-      title: 'Gradle Daemon ログ（古いバージョン）',
-      subtitle: '過去の Gradle デーモン実行ログ（最新 1 バージョンは自動で保護）',
+      title: t.catGradleDaemonLogsTitle,
+      subtitle: t.catGradleDaemonLogsSubtitle,
       commandOrPathHint: '~/.gradle/daemon',
       targetPath: p.join(homePath, '.gradle/daemon'),
       icon: CupertinoIcons.doc_plaintext,
@@ -117,8 +120,8 @@ List<CacheItem> createInitialCacheItems({
     ),
     CacheItem(
       type: CacheCategoryType.androidStudioCache,
-      title: 'Android Studio 古いキャッシュ・ログ',
-      subtitle: '過去の Android Studio バージョンのキャッシュとログ（最新 1 バージョンは自動で保護）',
+      title: t.catAndroidStudioCacheTitle,
+      subtitle: t.catAndroidStudioCacheSubtitle,
       commandOrPathHint:
           '~/Library/Caches/Google/AndroidStudio*, ~/Library/Logs/Google/AndroidStudio*',
       targetPath: p.join(homePath, 'Library/Caches/Google'),
@@ -127,8 +130,8 @@ List<CacheItem> createInitialCacheItems({
     ),
     CacheItem(
       type: CacheCategoryType.xcodeDocumentationCache,
-      title: 'Xcode DocumentationCache',
-      subtitle: 'Xcode のオフラインドキュメントキャッシュ（最新 1 バージョンは自動で保護）',
+      title: t.catXcodeDocCacheTitle,
+      subtitle: t.catXcodeDocCacheSubtitle,
       commandOrPathHint:
           '~/Library/Caches/com.apple.dt.XCode/DocumentationCache',
       targetPath: p.join(
@@ -140,8 +143,8 @@ List<CacheItem> createInitialCacheItems({
     ),
     CacheItem(
       type: CacheCategoryType.xcodeLogs,
-      title: 'Xcode / CoreSimulator ログ',
-      subtitle: '実機デバッグのクラッシュログやシミュレータ診断ログ',
+      title: t.catXcodeLogsTitle,
+      subtitle: t.catXcodeLogsSubtitle,
       commandOrPathHint:
           '~/Library/Developer/Xcode/iOS Device Logs, ~/Library/Logs/CoreSimulator',
       targetPath:
@@ -151,8 +154,8 @@ List<CacheItem> createInitialCacheItems({
     ),
     CacheItem(
       type: CacheCategoryType.homebrewCache,
-      title: 'Homebrew キャッシュ',
-      subtitle: 'brew install / upgrade でダウンロードされたボトル・アーカイブキャッシュ',
+      title: t.catHomebrewCacheTitle,
+      subtitle: t.catHomebrewCacheSubtitle,
       commandOrPathHint: 'brew cleanup -s (~/Library/Caches/Homebrew)',
       targetPath: p.join(homePath, 'Library/Caches/Homebrew'),
       icon: CupertinoIcons.bag_fill,
@@ -162,8 +165,8 @@ List<CacheItem> createInitialCacheItems({
     // 🔵 次回ビルド時のみ再生成
     CacheItem(
       type: CacheCategoryType.xcodeDerivedData,
-      title: 'Xcode DerivedData',
-      subtitle: 'Xcode のビルド中間生成物・インデックスキャッシュ',
+      title: t.catXcodeDerivedDataTitle,
+      subtitle: t.catXcodeDerivedDataSubtitle,
       commandOrPathHint: '~/Library/Developer/Xcode/DerivedData/*',
       targetPath: p.join(homePath, 'Library/Developer/Xcode/DerivedData'),
       icon: CupertinoIcons.hammer_fill,
@@ -171,8 +174,8 @@ List<CacheItem> createInitialCacheItems({
     ),
     CacheItem(
       type: CacheCategoryType.xcodePreviews,
-      title: 'Xcode Previews（SwiftUI プレビューキャッシュ）',
-      subtitle: 'SwiftUI Previews 用の専用シミュレータ・キャッシュデータ',
+      title: t.catXcodePreviewsTitle,
+      subtitle: t.catXcodePreviewsSubtitle,
       commandOrPathHint:
           'xcrun simctl --set previews delete all + ~/Library/Developer/Xcode/UserData/Previews',
       targetPath: p.join(
@@ -184,8 +187,8 @@ List<CacheItem> createInitialCacheItems({
     ),
     CacheItem(
       type: CacheCategoryType.androidBuildCache,
-      title: 'Android ビルドキャッシュ',
-      subtitle: '~/.android 配下のビルドキャッシュ（keystore・AVD 本体は対象外）',
+      title: t.catAndroidBuildCacheTitle,
+      subtitle: t.catAndroidBuildCacheSubtitle,
       commandOrPathHint: '~/.android/cache, ~/.android/build-cache',
       targetPath: p.join(homePath, '.android/cache'),
       icon: CupertinoIcons.bolt_fill,
@@ -193,8 +196,8 @@ List<CacheItem> createInitialCacheItems({
     ),
     CacheItem(
       type: CacheCategoryType.flutterDartToolBuild,
-      title: 'Flutter プロジェクトの .dart_tool/build/',
-      subtitle: '指定フォルダ配下の build_runner 生成キャッシュ（package_config.json は保護）',
+      title: t.catFlutterDartToolBuildTitle,
+      subtitle: t.catFlutterDartToolBuildSubtitle,
       commandOrPathHint: p.join(
         shortenHomePath(projectsRoot, homePath: homePath),
         '**/.dart_tool/build',
@@ -205,8 +208,8 @@ List<CacheItem> createInitialCacheItems({
     ),
     CacheItem(
       type: CacheCategoryType.flutterAndroidGradleDirs,
-      title: 'Flutter プロジェクトの android/.gradle/',
-      subtitle: '指定フォルダ配下の各プロジェクト固有の Android Gradle キャッシュ',
+      title: t.catFlutterAndroidGradleDirsTitle,
+      subtitle: t.catFlutterAndroidGradleDirsSubtitle,
       commandOrPathHint: p.join(
         shortenHomePath(projectsRoot, homePath: homePath),
         '**/android/.gradle',
@@ -219,8 +222,8 @@ List<CacheItem> createInitialCacheItems({
     // 🟠 パッケージ再取得が発生
     CacheItem(
       type: CacheCategoryType.cocoapods,
-      title: 'CocoaPods キャッシュ',
-      subtitle: 'Pod スペックおよびダウンロード済みライブラリのキャッシュ',
+      title: t.catCocoapodsTitle,
+      subtitle: t.catCocoapodsSubtitle,
       commandOrPathHint: 'pod cache clean --all / ~/Library/Caches/CocoaPods',
       targetPath: p.join(homePath, 'Library/Caches/CocoaPods'),
       icon: CupertinoIcons.cube_box_fill,
@@ -228,8 +231,8 @@ List<CacheItem> createInitialCacheItems({
     ),
     CacheItem(
       type: CacheCategoryType.cocoapodsRepos,
-      title: 'CocoaPods Spec リポジトリキャッシュ',
-      subtitle: '~/.cocoapods/repos 内のローカル Spec リポジトリキャッシュ',
+      title: t.catCocoapodsReposTitle,
+      subtitle: t.catCocoapodsReposSubtitle,
       commandOrPathHint: '~/.cocoapods/repos/*',
       targetPath: p.join(homePath, '.cocoapods/repos'),
       icon: CupertinoIcons.archivebox,
@@ -237,8 +240,8 @@ List<CacheItem> createInitialCacheItems({
     ),
     CacheItem(
       type: CacheCategoryType.swiftPackageManager,
-      title: 'Swift Package Manager (SPM) キャッシュ',
-      subtitle: 'Swift パッケージのリポジトリ・ビルドキャッシュ',
+      title: t.catSwiftPmTitle,
+      subtitle: t.catSwiftPmSubtitle,
       commandOrPathHint: '~/Library/Caches/org.swift.swiftpm',
       targetPath: p.join(homePath, 'Library/Caches/org.swift.swiftpm'),
       icon: CupertinoIcons.flame_fill,
@@ -246,8 +249,8 @@ List<CacheItem> createInitialCacheItems({
     ),
     CacheItem(
       type: CacheCategoryType.gradle,
-      title: 'Android Gradle キャッシュ',
-      subtitle: 'Android ビルド時に蓄積された Gradle キャッシュデータ',
+      title: t.catGradleTitle,
+      subtitle: t.catGradleSubtitle,
       commandOrPathHint: '~/.gradle/caches',
       targetPath: p.join(homePath, '.gradle/caches'),
       icon: CupertinoIcons.gear_alt_fill,
@@ -255,8 +258,8 @@ List<CacheItem> createInitialCacheItems({
     ),
     CacheItem(
       type: CacheCategoryType.pubCache,
-      title: 'Dart / Flutter パッケージキャッシュ',
-      subtitle: 'pub.dev から取得したパッケージのローカルキャッシュ',
+      title: t.catPubCacheTitle,
+      subtitle: t.catPubCacheSubtitle,
       commandOrPathHint: 'dart pub cache clean -f (~/.pub-cache)',
       targetPath: p.join(homePath, '.pub-cache'),
       icon: CupertinoIcons.layers_alt_fill,
@@ -264,8 +267,8 @@ List<CacheItem> createInitialCacheItems({
     ),
     CacheItem(
       type: CacheCategoryType.nodePackageCache,
-      title: 'npm / Yarn / pnpm キャッシュ',
-      subtitle: 'Node.js パッケージマネージャ（npm・Yarn・pnpm）のキャッシュ一括削除',
+      title: t.catNodePackageCacheTitle,
+      subtitle: t.catNodePackageCacheSubtitle,
       commandOrPathHint:
           '~/.npm/_cacache, ~/Library/Caches/Yarn, ~/Library/pnpm/store',
       targetPath: p.join(homePath, '.npm/_cacache'),
@@ -276,8 +279,8 @@ List<CacheItem> createInitialCacheItems({
     // 🔴 要確認（対象パス・履歴・データ初期化の確認が必要）
     CacheItem(
       type: CacheCategoryType.flutterBuildDirs,
-      title: 'Flutter プロジェクトの build/ ディレクトリ',
-      subtitle: '指定フォルダ配下の全 Flutter プロジェクトの build/ を一括検索・削除',
+      title: t.catFlutterBuildDirsTitle,
+      subtitle: t.catFlutterBuildDirsSubtitle,
       commandOrPathHint: p.join(
         shortenHomePath(projectsRoot, homePath: homePath),
         '**/build',
@@ -288,8 +291,8 @@ List<CacheItem> createInitialCacheItems({
     ),
     CacheItem(
       type: CacheCategoryType.flutterPodsDirs,
-      title: 'Flutter プロジェクトの ios/Pods・macos/Pods',
-      subtitle: '指定フォルダ配下の Pods/ を一括検索・削除（次回 pod install で復元）',
+      title: t.catFlutterPodsDirsTitle,
+      subtitle: t.catFlutterPodsDirsSubtitle,
       commandOrPathHint: p.join(
         shortenHomePath(projectsRoot, homePath: homePath),
         '**/{ios,macos}/Pods',
@@ -300,8 +303,8 @@ List<CacheItem> createInitialCacheItems({
     ),
     CacheItem(
       type: CacheCategoryType.fvmVersions,
-      title: 'FVM（古い Flutter SDK バージョン）',
-      subtitle: '~/fvm/versions 内の過去 SDK バージョン（最新 1 件・default・チャンネル名は自動で保護）',
+      title: t.catFvmVersionsTitle,
+      subtitle: t.catFvmVersionsSubtitle,
       commandOrPathHint: '~/fvm/versions/*',
       targetPath: p.join(homePath, 'fvm/versions'),
       icon: CupertinoIcons.square_stack_3d_down_right_fill,
@@ -309,8 +312,8 @@ List<CacheItem> createInitialCacheItems({
     ),
     CacheItem(
       type: CacheCategoryType.xcodeArchives,
-      title: 'Xcode Archives（過去のビルドアーカイブ）',
-      subtitle: '過去の .xcarchive ファイル群（最新のアーカイブ 1 件は自動で保護）',
+      title: t.catXcodeArchivesTitle,
+      subtitle: t.catXcodeArchivesSubtitle,
       commandOrPathHint: '~/Library/Developer/Xcode/Archives/*',
       targetPath: p.join(homePath, 'Library/Developer/Xcode/Archives'),
       icon: CupertinoIcons.archivebox_fill,
@@ -318,8 +321,8 @@ List<CacheItem> createInitialCacheItems({
     ),
     CacheItem(
       type: CacheCategoryType.iosSimulatorRuntimes,
-      title: 'iOS シミュレータランタイム（古い OS イメージ）',
-      subtitle: '古いシミュレータ OS ランタイムを削除（各プラットフォーム最新 1 件・バンドル分は保護）',
+      title: t.catIosSimulatorRuntimesTitle,
+      subtitle: t.catIosSimulatorRuntimesSubtitle,
       commandOrPathHint: 'xcrun simctl runtime list / delete',
       targetPath: null,
       icon: CupertinoIcons.tray_2_fill,
@@ -327,8 +330,8 @@ List<CacheItem> createInitialCacheItems({
     ),
     CacheItem(
       type: CacheCategoryType.iosSimulators,
-      title: 'iOS シミュレータのキャッシュ・データ',
-      subtitle: '全シミュレータを工場出荷状態にリセット (xcrun simctl erase all)',
+      title: t.catIosSimulatorsTitle,
+      subtitle: t.catIosSimulatorsSubtitle,
       commandOrPathHint:
           'xcrun simctl erase all (~/Library/Developer/CoreSimulator/Devices)',
       targetPath:
@@ -338,8 +341,8 @@ List<CacheItem> createInitialCacheItems({
     ),
     CacheItem(
       type: CacheCategoryType.androidSdkNdk,
-      title: 'Android SDK 古い NDK バージョン',
-      subtitle: '過去の NDK バージョンを削除（最新 1 件は保護・案件によっては再取得が発生）',
+      title: t.catAndroidSdkNdkTitle,
+      subtitle: t.catAndroidSdkNdkSubtitle,
       commandOrPathHint: p.join(
         shortenHomePath(androidSdkPath, homePath: homePath),
         'ndk/*',
@@ -350,8 +353,8 @@ List<CacheItem> createInitialCacheItems({
     ),
     CacheItem(
       type: CacheCategoryType.androidSdkSystemImages,
-      title: 'Android SDK 未使用システムイメージ',
-      subtitle: '既存 AVD から参照されていないシステムイメージのみを削除（使用中イメージは保護）',
+      title: t.catAndroidSdkSystemImagesTitle,
+      subtitle: t.catAndroidSdkSystemImagesSubtitle,
       commandOrPathHint: p.join(
         shortenHomePath(androidSdkPath, homePath: homePath),
         'system-images/*',
@@ -362,14 +365,42 @@ List<CacheItem> createInitialCacheItems({
     ),
     CacheItem(
       type: CacheCategoryType.androidAvdCache,
-      title: 'Android エミュレータ (AVD) スナップショット・キャッシュ',
-      subtitle: 'AVD 内の snapshots・cache.img のみ削除（エミュレータ本体・アプリデータは保護）',
+      title: t.catAndroidAvdCacheTitle,
+      subtitle: t.catAndroidAvdCacheSubtitle,
       commandOrPathHint: '~/.android/avd/*.avd/{snapshots, cache.img*}',
       targetPath: p.join(homePath, '.android/avd'),
       icon: CupertinoIcons.device_phone_portrait,
       impactLevel: CleanupImpactLevel.caution,
     ),
   ];
+}
+
+/// 既存項目の状態（サイズ・選択・除外パス等）を保ったまま `title` / `subtitle` のみロケール更新する
+List<CacheItem> relocalizeCacheItems(
+  List<CacheItem> items, {
+  required String homePath,
+  required String androidSdkPath,
+  required String projectsRoot,
+  required AppLocalizations l10n,
+}) {
+  final localizedByType = <CacheCategoryType, CacheItem>{
+    for (final template in createInitialCacheItems(
+      homePath: homePath,
+      androidSdkPath: androidSdkPath,
+      projectsRoot: projectsRoot,
+      l10n: l10n,
+    ))
+      template.type: template,
+  };
+
+  return items.map((item) {
+    final localized = localizedByType[item.type];
+    if (localized == null) return item;
+    return item.copyWith(
+      title: localized.title,
+      subtitle: localized.subtitle,
+    );
+  }).toList();
 }
 
 String _toDeleteOrTrashCommand(
@@ -392,7 +423,9 @@ List<String> buildCleanupCommandsForItem(
   CacheItem item, {
   required String homePath,
   required bool moveToTrash,
+  AppLocalizations? l10n,
 }) {
+  final t = l10n ?? defaultFallbackL10n();
   String toCmd(String path, {bool contentsOnly = false}) =>
       _toDeleteOrTrashCommand(
         path,
@@ -463,7 +496,7 @@ List<String> buildCleanupCommandsForItem(
       return [
         'dart pub cache clean -f',
         if (item.targetPath != null)
-          '# コマンド失敗時のフォールバック: ${toCmd(item.targetPath!, contentsOnly: true)}',
+          t.fallbackRmComment(toCmd(item.targetPath!, contentsOnly: true)),
       ];
 
     case CacheCategoryType.nodePackageCache:
@@ -490,13 +523,16 @@ String buildSingleCleanConfirmMessage(
   CacheItem item, {
   required int keepLatestCount,
   required bool moveToTrash,
+  AppLocalizations? l10n,
 }) {
-  final actionText = moveToTrash ? 'ゴミ箱へ移動します' : '削除します';
-  final effectiveSize = item.effectiveSizeBytes;
+  final t = l10n ?? defaultFallbackL10n();
+  final actionText =
+      moveToTrash ? t.confirmActionVerbTrash : t.confirmActionVerbDelete;
+  final effectiveSize = formatBytes(item.effectiveSizeBytes);
   final activeCount = item.activeDiscoveredPaths.length;
 
   if (item.type == CacheCategoryType.iosSimulators) {
-    return 'すべての iOS シミュレータのデータが工場出荷状態にリセットされます（削減見込み: ${formatBytes(effectiveSize)}）:';
+    return t.confirmDetailSimulators(effectiveSize);
   }
   if (item.type == CacheCategoryType.iosDeviceSupport ||
       item.type == CacheCategoryType.gradleWrapperDists ||
@@ -506,31 +542,40 @@ String buildSingleCleanConfirmMessage(
       item.type == CacheCategoryType.fvmVersions ||
       item.type == CacheCategoryType.xcodeArchives ||
       item.type == CacheCategoryType.androidSdkNdk) {
-    return '最新 $keepLatestCount 件は自動で保護し、以下の古い $activeCount 件を$actionText（削減見込み: ${formatBytes(effectiveSize)}）:';
+    return t.confirmDetailVersioned(
+      keepLatestCount,
+      activeCount,
+      actionText,
+      effectiveSize,
+    );
   }
   if (item.type == CacheCategoryType.iosSimulatorRuntimes) {
-    return '各プラットフォームの最新 $keepLatestCount 件およびバンドル分を保護し、以下の古いシミュレータランタイム $activeCount 件を削除します（削減見込み: ${formatBytes(effectiveSize)}）:';
+    return t.confirmDetailRuntimes(keepLatestCount, activeCount, effectiveSize);
   }
   if (item.type == CacheCategoryType.androidSdkSystemImages) {
-    return '既存 AVD で使用中のシステムイメージを保護し、未使用の $activeCount 件を$actionText（削減見込み: ${formatBytes(effectiveSize)}）:';
+    return t.confirmDetailSystemImages(activeCount, actionText, effectiveSize);
   }
   if (item.type == CacheCategoryType.androidAvdCache) {
-    return 'AVD 本体・アプリデータは保護し、以下のスナップショット・キャッシュ $activeCount 件のみを$actionText（削減見込み: ${formatBytes(effectiveSize)}）:';
+    return t.confirmDetailAvdCache(activeCount, actionText, effectiveSize);
   }
   if (item.type == CacheCategoryType.flutterBuildDirs) {
-    return '以下の $activeCount 個の build/ ディレクトリを$actionText（削減見込み: ${formatBytes(effectiveSize)}）:';
+    return t.confirmDetailBuildDirs(activeCount, actionText, effectiveSize);
   }
   if (item.type == CacheCategoryType.flutterDartToolBuild) {
-    return 'package_config.json は保護し、以下の $activeCount 個の .dart_tool/build/ を$actionText（削減見込み: ${formatBytes(effectiveSize)}）:';
+    return t.confirmDetailDartToolBuild(activeCount, actionText, effectiveSize);
   }
   if (item.type == CacheCategoryType.flutterAndroidGradleDirs) {
-    return '以下の $activeCount 個の android/.gradle/ を$actionText（削減見込み: ${formatBytes(effectiveSize)}）:';
+    return t.confirmDetailAndroidGradleDirs(
+      activeCount,
+      actionText,
+      effectiveSize,
+    );
   }
   if (item.type == CacheCategoryType.flutterPodsDirs) {
-    return '以下の $activeCount 個の Pods/ ディレクトリを$actionText（次回 pod install で復元・削減見込み: ${formatBytes(effectiveSize)}）:';
+    return t.confirmDetailPodsDirs(activeCount, actionText, effectiveSize);
   }
   if (item.type == CacheCategoryType.iosUnavailableSimulators) {
-    return '不要なシミュレータと古い dyld 共有キャッシュを$actionText（削減見込み: ${formatBytes(effectiveSize)}）:';
+    return t.confirmDetailUnavailableSims(actionText, effectiveSize);
   }
-  return '削減見込み: ${formatBytes(effectiveSize)}\n削除しても次回のビルド・実行時に必要なファイルは自動再生成されます。';
+  return t.confirmDetailGeneric(effectiveSize);
 }

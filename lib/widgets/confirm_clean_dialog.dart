@@ -1,6 +1,7 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/l10n_helper.dart';
 import '../models/cache_item.dart';
 import 'highlighted_command_line.dart';
 
@@ -25,6 +26,7 @@ class ConfirmCleanDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = resolveL10n(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final dialogBg = isDark ? const Color(0xFF25272F) : Colors.white;
     final borderColor = isDark
@@ -103,7 +105,11 @@ class ConfirmCleanDialog extends StatelessWidget {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          '起動中の開発ツールを検出: ${runningToolWarnings.map((t) => t.label).join('・')} — ビルド中断やファイルロックの原因になる可能性があります。',
+                          l10n.confirmRunningToolsWarning(
+                            runningToolWarnings
+                                .map((t) => t.localizedLabel(l10n))
+                                .join(l10n.listSeparator),
+                          ),
                           style: TextStyle(
                             fontSize: 12.5,
                             height: 1.35,
@@ -128,7 +134,7 @@ class ConfirmCleanDialog extends StatelessWidget {
               if (showTrashCliNote) ...[
                 const SizedBox(height: 8),
                 Text(
-                  '※ CLI コマンドによる削除はゴミ箱へ移動されず直接削除されます。',
+                  l10n.confirmTrashCliNote,
                   style: TextStyle(
                     fontSize: 12,
                     color: isDark ? Colors.white60 : Colors.black54,
@@ -185,7 +191,7 @@ class ConfirmCleanDialog extends StatelessWidget {
                         borderRadius: BorderRadius.circular(8),
                       ),
                     ),
-                    child: const Text('キャンセル'),
+                    child: Text(l10n.cancelButton),
                   ),
                   const SizedBox(width: 10),
                   FilledButton(

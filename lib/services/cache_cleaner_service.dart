@@ -4,6 +4,8 @@ import 'dart:isolate';
 
 import 'package:path/path.dart' as p;
 
+import '../l10n/app_localizations.dart';
+import '../l10n/l10n_helper.dart';
 import '../models/cache_item.dart';
 import 'cache_category_catalog.dart';
 import 'file_system_operations.dart';
@@ -198,11 +200,15 @@ class CacheCleanerService {
   }
 
   /// 初期のキャッシュ項目一覧を生成（推奨度順・全28項目）
-  List<CacheItem> createInitialItems({String? customProjectsRoot}) {
+  List<CacheItem> createInitialItems({
+    String? customProjectsRoot,
+    AppLocalizations? l10n,
+  }) {
     return createInitialCacheItems(
       homePath: homePath,
       androidSdkPath: androidSdkPath,
       projectsRoot: customProjectsRoot ?? defaultProjectsRoot,
+      l10n: l10n,
     );
   }
 
@@ -270,7 +276,9 @@ class CacheCleanerService {
   Future<ScanResult> scanItem(
     CacheItem item, {
     int keepLatestCount = 1,
+    AppLocalizations? l10n,
   }) async {
+    final t = l10n ?? defaultFallbackL10n();
     final keep = keepLatestCount < 1 ? 1 : keepLatestCount;
     if (item.type == CacheCategoryType.flutterBuildDirs) {
       final targetPath = item.targetPath;
@@ -281,6 +289,7 @@ class CacheCleanerService {
         targetPath,
         relativeSubpaths: const ['build'],
         label: 'build/',
+        l10n: t,
       );
     }
 
@@ -293,6 +302,7 @@ class CacheCleanerService {
         targetPath,
         relativeSubpaths: const ['.dart_tool/build'],
         label: '.dart_tool/build/',
+        l10n: t,
       );
     }
 
@@ -305,6 +315,7 @@ class CacheCleanerService {
         targetPath,
         relativeSubpaths: const ['android/.gradle'],
         label: 'android/.gradle/',
+        l10n: t,
       );
     }
 
@@ -317,30 +328,35 @@ class CacheCleanerService {
         targetPath,
         relativeSubpaths: const ['ios/Pods', 'macos/Pods'],
         label: 'Pods/',
+        l10n: t,
       );
     }
 
     if (item.type == CacheCategoryType.nodePackageCache) {
-      return _scanMultipleDirectories(_nodeCacheCandidatePaths);
+      return _scanMultipleDirectories(_nodeCacheCandidatePaths, l10n: t);
     }
 
     if (item.type == CacheCategoryType.xcodeLogs) {
-      return _scanMultipleDirectories(_xcodeLogsCandidatePaths);
+      return _scanMultipleDirectories(_xcodeLogsCandidatePaths, l10n: t);
     }
 
     if (item.type == CacheCategoryType.androidBuildCache) {
-      return _scanMultipleDirectories(_androidBuildCacheCandidatePaths);
+      return _scanMultipleDirectories(
+        _androidBuildCacheCandidatePaths,
+        l10n: t,
+      );
     }
 
     if (item.type == CacheCategoryType.iosUnavailableSimulators) {
       return _scanUnavailableSimulatorsAndCache(
         item.targetPath,
         keepLatestCount: keep,
+        l10n: t,
       );
     }
 
     if (item.type == CacheCategoryType.iosSimulatorRuntimes) {
-      return _scanSimulatorRuntimes(keepLatestCount: keep);
+      return _scanSimulatorRuntimes(keepLatestCount: keep, l10n: t);
     }
 
     if (item.type == CacheCategoryType.iosDeviceSupport ||
@@ -355,15 +371,22 @@ class CacheCleanerService {
         targetPath,
         byVersionNumber: true,
         keepLatestCount: keep,
+        l10n: t,
       );
     }
 
     if (item.type == CacheCategoryType.androidStudioCache) {
-      return _scanAndroidStudioCachesKeepLatest(keepLatestCount: keep);
+      return _scanAndroidStudioCachesKeepLatest(
+        keepLatestCount: keep,
+        l10n: t,
+      );
     }
 
     if (item.type == CacheCategoryType.xcodeDocumentationCache) {
-      return _scanXcodeDocumentationCachesKeepLatest(keepLatestCount: keep);
+      return _scanXcodeDocumentationCachesKeepLatest(
+        keepLatestCount: keep,
+        l10n: t,
+      );
     }
 
     if (item.type == CacheCategoryType.androidSdkSystemImages) {
@@ -371,7 +394,7 @@ class CacheCleanerService {
       if (targetPath == null || targetPath.isEmpty) {
         return const ScanResult(sizeBytes: 0, exists: false);
       }
-      return _scanUnusedAndroidSystemImages(targetPath);
+      return _scanUnusedAndroidSystemImages(targetPath, l10n: t);
     }
 
     if (item.type == CacheCategoryType.androidAvdCache) {
@@ -379,7 +402,7 @@ class CacheCleanerService {
       if (targetPath == null || targetPath.isEmpty) {
         return const ScanResult(sizeBytes: 0, exists: false);
       }
-      return _scanAndroidAvdCaches(targetPath);
+      return _scanAndroidAvdCaches(targetPath, l10n: t);
     }
 
     if (item.type == CacheCategoryType.fvmVersions) {
@@ -387,7 +410,11 @@ class CacheCleanerService {
       if (targetPath == null || targetPath.isEmpty) {
         return const ScanResult(sizeBytes: 0, exists: false);
       }
-      return _scanFvmVersionsKeepLatest(targetPath, keepLatestCount: keep);
+      return _scanFvmVersionsKeepLatest(
+        targetPath,
+        keepLatestCount: keep,
+        l10n: t,
+      );
     }
 
     if (item.type == CacheCategoryType.xcodeArchives) {
@@ -395,7 +422,11 @@ class CacheCleanerService {
       if (targetPath == null || targetPath.isEmpty) {
         return const ScanResult(sizeBytes: 0, exists: false);
       }
-      return _scanXcodeArchivesKeepLatest(targetPath, keepLatestCount: keep);
+      return _scanXcodeArchivesKeepLatest(
+        targetPath,
+        keepLatestCount: keep,
+        l10n: t,
+      );
     }
 
     final targetPath = item.targetPath;
@@ -405,10 +436,10 @@ class CacheCleanerService {
 
     final exists = await Directory(targetPath).exists();
     if (!exists) {
-      return const ScanResult(
+      return ScanResult(
         sizeBytes: 0,
         exists: false,
-        statusMessage: 'ディレクトリが存在しません',
+        statusMessage: t.statusDirNotFound,
       );
     }
 
@@ -416,7 +447,7 @@ class CacheCleanerService {
     return ScanResult(
       sizeBytes: sizeBytes,
       exists: true,
-      statusMessage: sizeBytes == 0 ? 'クリーンな状態です' : null,
+      statusMessage: sizeBytes == 0 ? t.statusClean : null,
     );
   }
 
@@ -424,6 +455,7 @@ class CacheCleanerService {
   Future<ScanResult> _scanUnavailableSimulatorsAndCache(
     String? cachePath, {
     int keepLatestCount = 1,
+    required AppLocalizations l10n,
   }) async {
     int dyldBytes = 0;
     int unavailableDevicesBytes = 0;
@@ -503,15 +535,15 @@ class CacheCleanerService {
 
     final parts = <String>[];
     if (unavailableCount > 0) {
-      parts.add('利用不可なシミュレータ $unavailableCount 台');
+      parts.add(l10n.statusUnavailableCount(unavailableCount));
     }
     if (olderCacheDirs.isNotEmpty) {
-      parts.add('古い dyld キャッシュ ${olderCacheDirs.length} 件（最新は保護）');
+      parts.add(l10n.statusOlderDyldCount(olderCacheDirs.length));
     }
 
     final statusMsg = parts.isNotEmpty
-        ? '${parts.join('・')}を検出'
-        : '不要なシミュレータ・古いキャッシュはありません（最新は保護）';
+        ? l10n.statusDetectedJoined(parts.join(l10n.listSeparator))
+        : l10n.statusNoUnavailableSimulators;
 
     return ScanResult(
       sizeBytes: dyldBytes + unavailableDevicesBytes,
@@ -526,7 +558,10 @@ class CacheCleanerService {
   }
 
   /// 複数候補ディレクトリの合算スキャン（npm / Yarn / pnpm 用）
-  Future<ScanResult> _scanMultipleDirectories(List<String> paths) async {
+  Future<ScanResult> _scanMultipleDirectories(
+    List<String> paths, {
+    required AppLocalizations l10n,
+  }) async {
     int totalBytes = 0;
     final foundPaths = <String>[];
     final pathSizes = <String, int>{};
@@ -541,11 +576,11 @@ class CacheCleanerService {
     }
 
     if (foundPaths.isEmpty) {
-      return const ScanResult(
+      return ScanResult(
         sizeBytes: 0,
         exists: false,
-        discoveredPaths: [],
-        statusMessage: 'ディレクトリが存在しません',
+        discoveredPaths: const [],
+        statusMessage: l10n.statusDirNotFound,
       );
     }
 
@@ -555,7 +590,9 @@ class CacheCleanerService {
       exists: true,
       discoveredPaths: foundPaths,
       discoveredPathSizes: pathSizes,
-      statusMessage: totalBytes > 0 ? '検出: $labels' : 'クリーンな状態です',
+      statusMessage: totalBytes > 0
+          ? l10n.statusDetectedJoined(labels)
+          : l10n.statusClean,
     );
   }
 
@@ -685,17 +722,20 @@ class CacheCleanerService {
   }
 
   /// 古い iOS シミュレータランタイムをスキャン（各プラットフォーム最新 N 件・バンドル分は保護）
-  Future<ScanResult> _scanSimulatorRuntimes({int keepLatestCount = 1}) async {
+  Future<ScanResult> _scanSimulatorRuntimes({
+    int keepLatestCount = 1,
+    required AppLocalizations l10n,
+  }) async {
     try {
       final res = await _runCommandWithUserPath(
         'xcrun',
         ['simctl', 'runtime', 'list', '-j'],
       );
       if (res.exitCode != 0) {
-        return const ScanResult(
+        return ScanResult(
           sizeBytes: 0,
           exists: false,
-          statusMessage: 'ランタイム情報を取得できませんでした',
+          statusMessage: l10n.statusRuntimesFetchFailed,
         );
       }
 
@@ -705,18 +745,18 @@ class CacheCleanerService {
       );
       if (parsed.deletableIds.isEmpty) {
         final protectedText = parsed.protectedLabels.isNotEmpty
-            ? '（保護対象: ${parsed.protectedLabels.join(', ')}）'
+            ? l10n.statusProtectedParen(parsed.protectedLabels.join(', '))
             : '';
         return ScanResult(
           sizeBytes: 0,
           exists: true,
           discoveredPaths: const [],
-          statusMessage: '削除可能な古いランタイムはありません$protectedText',
+          statusMessage: l10n.statusNoDeletableRuntimes(protectedText),
         );
       }
 
       final protectedText = parsed.protectedLabels.isNotEmpty
-          ? '保護: ${parsed.protectedLabels.join(', ')}・'
+          ? l10n.statusProtectedPrefix(parsed.protectedLabels.join(', '))
           : '';
       return ScanResult(
         sizeBytes: parsed.totalBytes,
@@ -724,14 +764,16 @@ class CacheCleanerService {
         discoveredPaths: parsed.deletableIds,
         discoveredPathLabels: parsed.deletableLabels,
         discoveredPathSizes: parsed.deletableSizes,
-        statusMessage:
-            '$protectedText古いランタイム ${parsed.deletableIds.length} 件が削除対象',
+        statusMessage: l10n.statusOldRuntimesDetected(
+          protectedText,
+          parsed.deletableIds.length,
+        ),
       );
     } catch (_) {
-      return const ScanResult(
+      return ScanResult(
         sizeBytes: 0,
         exists: false,
-        statusMessage: 'ランタイム情報を取得できませんでした',
+        statusMessage: l10n.statusRuntimesFetchFailed,
       );
     }
   }
@@ -741,13 +783,14 @@ class CacheCleanerService {
     String rootPath, {
     required List<String> relativeSubpaths,
     required String label,
+    required AppLocalizations l10n,
   }) async {
     final rootDir = Directory(rootPath);
     if (!await rootDir.exists()) {
-      return const ScanResult(
+      return ScanResult(
         sizeBytes: 0,
         exists: false,
-        statusMessage: '指定フォルダが存在しません',
+        statusMessage: l10n.statusSelectedFolderNotFound,
       );
     }
 
@@ -767,7 +810,7 @@ class CacheCleanerService {
         sizeBytes: 0,
         exists: true,
         discoveredPaths: const [],
-        statusMessage: '対象の $label フォルダは見つかりませんでした',
+        statusMessage: l10n.statusProjectSubdirsNotFound(label),
       );
     }
 
@@ -784,7 +827,7 @@ class CacheCleanerService {
       exists: true,
       discoveredPaths: foundDirs,
       discoveredPathSizes: pathSizes,
-      statusMessage: '${foundDirs.length} 個の $label を検出',
+      statusMessage: l10n.statusProjectSubdirsFound(foundDirs.length, label),
     );
   }
 
@@ -794,13 +837,14 @@ class CacheCleanerService {
     String dirPath, {
     required bool byVersionNumber,
     int keepLatestCount = 1,
+    required AppLocalizations l10n,
   }) async {
     final dir = Directory(dirPath);
     if (!await dir.exists()) {
-      return const ScanResult(
+      return ScanResult(
         sizeBytes: 0,
         exists: false,
-        statusMessage: 'ディレクトリが存在しません',
+        statusMessage: l10n.statusDirNotFound,
       );
     }
 
@@ -812,11 +856,11 @@ class CacheCleanerService {
     }
 
     if (subDirs.isEmpty) {
-      return const ScanResult(
+      return ScanResult(
         sizeBytes: 0,
         exists: true,
-        discoveredPaths: [],
-        statusMessage: 'クリーンな状態です',
+        discoveredPaths: const [],
+        statusMessage: l10n.statusClean,
       );
     }
 
@@ -849,7 +893,7 @@ class CacheCleanerService {
         sizeBytes: 0,
         exists: true,
         discoveredPaths: const [],
-        statusMessage: '最新 ($protectedNames) のみ存在するため保護されています',
+        statusMessage: l10n.statusLatestOnlyProtected(protectedNames),
       );
     }
 
@@ -868,8 +912,10 @@ class CacheCleanerService {
       exists: true,
       discoveredPaths: olderPaths,
       discoveredPathSizes: pathSizes,
-      statusMessage:
-          '最新 ($protectedNames) を保護・古い ${olderPaths.length} 件が削除対象',
+      statusMessage: l10n.statusLatestProtectedOlderFound(
+        protectedNames,
+        olderPaths.length,
+      ),
     );
   }
 
@@ -877,6 +923,7 @@ class CacheCleanerService {
   /// のそれぞれで最新 N バージョンを保護して古いものを検出
   Future<ScanResult> _scanAndroidStudioCachesKeepLatest({
     int keepLatestCount = 1,
+    required AppLocalizations l10n,
   }) async {
     bool anyExists = false;
     bool foundAnyStudioDir = false;
@@ -916,8 +963,9 @@ class CacheCleanerService {
           .take(keepLatestCount)
           .map((d) => p.basename(d.path))
           .join(', ');
-      final categoryLabel =
-          parentPath.contains('/Logs/') ? 'ログ' : 'キャッシュ';
+      final categoryLabel = parentPath.contains('/Logs/')
+          ? l10n.statusCategoryLog
+          : l10n.statusCategoryCache;
       protectedLabels.add('$categoryLabel: $protectedName');
 
       for (final oldDir in studioDirs.skip(keepLatestCount)) {
@@ -926,19 +974,19 @@ class CacheCleanerService {
     }
 
     if (!anyExists) {
-      return const ScanResult(
+      return ScanResult(
         sizeBytes: 0,
         exists: false,
-        statusMessage: 'ディレクトリが存在しません',
+        statusMessage: l10n.statusDirNotFound,
       );
     }
 
     if (!foundAnyStudioDir) {
-      return const ScanResult(
+      return ScanResult(
         sizeBytes: 0,
         exists: true,
-        discoveredPaths: [],
-        statusMessage: 'Android Studio のキャッシュ・ログは見つかりませんでした',
+        discoveredPaths: const [],
+        statusMessage: l10n.statusAndroidStudioNotFound,
       );
     }
 
@@ -948,7 +996,7 @@ class CacheCleanerService {
         exists: true,
         discoveredPaths: const [],
         statusMessage:
-            '最新 (${protectedLabels.join(', ')}) のみ存在するため保護されています',
+            l10n.statusLatestOnlyProtected(protectedLabels.join(', ')),
       );
     }
 
@@ -965,21 +1013,24 @@ class CacheCleanerService {
       exists: true,
       discoveredPaths: olderPaths,
       discoveredPathSizes: pathSizes,
-      statusMessage:
-          '最新 (${protectedLabels.join(', ')}) を保護・古い ${olderPaths.length} 件が削除対象',
+      statusMessage: l10n.statusLatestProtectedOlderFound(
+        protectedLabels.join(', '),
+        olderPaths.length,
+      ),
     );
   }
 
   /// 既存 AVD (`~/.android/avd/*.avd/config.ini`) から参照されていない Android システムイメージを検出
   Future<ScanResult> _scanUnusedAndroidSystemImages(
-    String systemImagesRoot,
-  ) async {
+    String systemImagesRoot, {
+    required AppLocalizations l10n,
+  }) async {
     final imagesDir = Directory(systemImagesRoot);
     if (!await imagesDir.exists()) {
-      return const ScanResult(
+      return ScanResult(
         sizeBytes: 0,
         exists: false,
-        statusMessage: 'ディレクトリが存在しません',
+        statusMessage: l10n.statusDirNotFound,
       );
     }
 
@@ -1008,11 +1059,11 @@ class CacheCleanerService {
             }
           } catch (_) {
             // 安全優先: 既存 AVD 設定の読み取りに失敗した場合は削除対象を出さずに保護
-            return const ScanResult(
+            return ScanResult(
               sizeBytes: 0,
               exists: true,
-              discoveredPaths: [],
-              statusMessage: 'AVD 設定の読み取りに失敗したため保護しました',
+              discoveredPaths: const [],
+              statusMessage: l10n.statusAvdReadFailedProtected,
             );
           }
         }
@@ -1050,11 +1101,11 @@ class CacheCleanerService {
     await walk(imagesDir, 0);
 
     if (allImageDirs.isEmpty) {
-      return const ScanResult(
+      return ScanResult(
         sizeBytes: 0,
         exists: true,
-        discoveredPaths: [],
-        statusMessage: 'システムイメージは見つかりませんでした',
+        discoveredPaths: const [],
+        statusMessage: l10n.statusSystemImagesNotFound,
       );
     }
 
@@ -1074,7 +1125,7 @@ class CacheCleanerService {
         sizeBytes: 0,
         exists: true,
         discoveredPaths: const [],
-        statusMessage: 'すべてのシステムイメージ（$usedCount 件）が AVD で使用中またはクリーンです',
+        statusMessage: l10n.statusAllSystemImagesUsed(usedCount),
       );
     }
 
@@ -1091,18 +1142,24 @@ class CacheCleanerService {
       exists: true,
       discoveredPaths: unusedPaths,
       discoveredPathSizes: pathSizes,
-      statusMessage: 'AVD 使用中 $usedCount 件を保護・未使用 ${unusedPaths.length} 件が削除対象',
+      statusMessage: l10n.statusSystemImagesUnusedFound(
+        usedCount,
+        unusedPaths.length,
+      ),
     );
   }
 
   /// `~/.android/avd/*.avd` 内の `snapshots` および `cache.img*` のみをスキャン（本体・アプリデータは保護）
-  Future<ScanResult> _scanAndroidAvdCaches(String avdRootPath) async {
+  Future<ScanResult> _scanAndroidAvdCaches(
+    String avdRootPath, {
+    required AppLocalizations l10n,
+  }) async {
     final avdRoot = Directory(avdRootPath);
     if (!await avdRoot.exists()) {
-      return const ScanResult(
+      return ScanResult(
         sizeBytes: 0,
         exists: false,
-        statusMessage: 'ディレクトリが存在しません',
+        statusMessage: l10n.statusDirNotFound,
       );
     }
 
@@ -1135,20 +1192,20 @@ class CacheCleanerService {
     }
 
     if (avdCount == 0) {
-      return const ScanResult(
+      return ScanResult(
         sizeBytes: 0,
         exists: true,
-        discoveredPaths: [],
-        statusMessage: 'AVD は見つかりませんでした',
+        discoveredPaths: const [],
+        statusMessage: l10n.statusNoAvdsFound,
       );
     }
 
     if (targetPaths.isEmpty) {
-      return const ScanResult(
+      return ScanResult(
         sizeBytes: 0,
         exists: true,
-        discoveredPaths: [],
-        statusMessage: 'クリーンな状態です',
+        discoveredPaths: const [],
+        statusMessage: l10n.statusClean,
       );
     }
 
@@ -1157,13 +1214,14 @@ class CacheCleanerService {
       exists: true,
       discoveredPaths: targetPaths,
       discoveredPathSizes: pathSizes,
-      statusMessage: '$avdCount 台の AVD から ${targetPaths.length} 件のスナップショット・キャッシュを検出',
+      statusMessage: l10n.statusAvdCachesFound(avdCount, targetPaths.length),
     );
   }
 
   /// Xcode DocumentationCache 内の古いバージョンキャッシュを検出（各候補ディレクトリで最新 N 件を保護）
   Future<ScanResult> _scanXcodeDocumentationCachesKeepLatest({
     int keepLatestCount = 1,
+    required AppLocalizations l10n,
   }) async {
     bool anyExists = false;
     final protectedNames = <String>[];
@@ -1205,17 +1263,17 @@ class CacheCleanerService {
     }
 
     if (!anyExists) {
-      return const ScanResult(
+      return ScanResult(
         sizeBytes: 0,
         exists: false,
-        statusMessage: 'ディレクトリが存在しません',
+        statusMessage: l10n.statusDirNotFound,
       );
     }
 
     if (olderPaths.isEmpty) {
       final msg = protectedNames.isNotEmpty
-          ? '最新 (${protectedNames.join(', ')}) のみ存在するため保護されています'
-          : 'クリーンな状態です';
+          ? l10n.statusLatestOnlyProtected(protectedNames.join(', '))
+          : l10n.statusClean;
       return ScanResult(
         sizeBytes: 0,
         exists: true,
@@ -1237,8 +1295,10 @@ class CacheCleanerService {
       exists: true,
       discoveredPaths: olderPaths,
       discoveredPathSizes: pathSizes,
-      statusMessage:
-          '最新 (${protectedNames.join(', ')}) を保護・古い ${olderPaths.length} 件が削除対象',
+      statusMessage: l10n.statusLatestProtectedOlderFound(
+        protectedNames.join(', '),
+        olderPaths.length,
+      ),
     );
   }
 
@@ -1246,13 +1306,14 @@ class CacheCleanerService {
   Future<ScanResult> _scanFvmVersionsKeepLatest(
     String versionsPath, {
     int keepLatestCount = 1,
+    required AppLocalizations l10n,
   }) async {
     final dir = Directory(versionsPath);
     if (!await dir.exists()) {
-      return const ScanResult(
+      return ScanResult(
         sizeBytes: 0,
         exists: false,
-        statusMessage: 'ディレクトリが存在しません',
+        statusMessage: l10n.statusDirNotFound,
       );
     }
 
@@ -1274,11 +1335,11 @@ class CacheCleanerService {
     }
 
     if (versionDirs.isEmpty) {
-      return const ScanResult(
+      return ScanResult(
         sizeBytes: 0,
         exists: true,
-        discoveredPaths: [],
-        statusMessage: 'クリーンな状態です',
+        discoveredPaths: const [],
+        statusMessage: l10n.statusClean,
       );
     }
 
@@ -1326,7 +1387,7 @@ class CacheCleanerService {
         sizeBytes: 0,
         exists: true,
         discoveredPaths: const [],
-        statusMessage: '保護対象 ($protectedLabel) のみ存在します',
+        statusMessage: l10n.statusFvmProtectedOnly(protectedLabel),
       );
     }
 
@@ -1343,8 +1404,10 @@ class CacheCleanerService {
       exists: true,
       discoveredPaths: olderPaths,
       discoveredPathSizes: pathSizes,
-      statusMessage:
-          '最新 ($protectedLabel) を保護・古い ${olderPaths.length} バージョンが削除対象',
+      statusMessage: l10n.statusFvmOlderFound(
+        protectedLabel,
+        olderPaths.length,
+      ),
     );
   }
 
@@ -1353,13 +1416,14 @@ class CacheCleanerService {
   Future<ScanResult> _scanXcodeArchivesKeepLatest(
     String archivesRoot, {
     int keepLatestCount = 1,
+    required AppLocalizations l10n,
   }) async {
     final dir = Directory(archivesRoot);
     if (!await dir.exists()) {
-      return const ScanResult(
+      return ScanResult(
         sizeBytes: 0,
         exists: false,
-        statusMessage: 'ディレクトリが存在しません',
+        statusMessage: l10n.statusDirNotFound,
       );
     }
 
@@ -1380,11 +1444,11 @@ class CacheCleanerService {
     }
 
     if (archiveDirs.isEmpty) {
-      return const ScanResult(
+      return ScanResult(
         sizeBytes: 0,
         exists: true,
-        discoveredPaths: [],
-        statusMessage: 'クリーンな状態です',
+        discoveredPaths: const [],
+        statusMessage: l10n.statusClean,
       );
     }
 
@@ -1405,7 +1469,7 @@ class CacheCleanerService {
         sizeBytes: 0,
         exists: true,
         discoveredPaths: const [],
-        statusMessage: '最新 ($protectedNames) のみ存在するため保護されています',
+        statusMessage: l10n.statusLatestOnlyProtected(protectedNames),
       );
     }
 
@@ -1424,8 +1488,10 @@ class CacheCleanerService {
       exists: true,
       discoveredPaths: olderPaths,
       discoveredPathSizes: pathSizes,
-      statusMessage:
-          '最新 ($protectedNames) を保護・古い ${olderPaths.length} 件が削除対象',
+      statusMessage: l10n.statusLatestProtectedOlderFound(
+        protectedNames,
+        olderPaths.length,
+      ),
     );
   }
 
@@ -1440,23 +1506,27 @@ class CacheCleanerService {
   Future<String> cleanItem(
     CacheItem item, {
     bool moveToTrash = false,
+    AppLocalizations? l10n,
   }) async {
-    final actionVerb = moveToTrash ? 'ゴミ箱へ移動しました' : '削除しました';
+    final t = l10n ?? defaultFallbackL10n();
+    final actionVerb =
+        moveToTrash ? t.actionVerbMovedToTrash : t.actionVerbDeleted;
     switch (item.type) {
       case CacheCategoryType.xcodeDerivedData:
       case CacheCategoryType.cocoapodsRepos:
       case CacheCategoryType.swiftPackageManager:
       case CacheCategoryType.gradle:
         final path = item.targetPath;
-        if (path == null) return '対象パスが未設定です';
+        if (path == null) return t.cleanTargetUnset;
         final result = await _deleteDirectoryContents(
           path,
           moveToTrash: moveToTrash,
         );
         return _formatContentsCleanResult(
-          'キャッシュファイルを$actionVerb',
+          t.cleanCacheFilesDone(actionVerb),
           result,
           moveToTrash: moveToTrash,
+          l10n: t,
         );
 
       case CacheCategoryType.xcodePreviews:
@@ -1469,10 +1539,11 @@ class CacheCleanerService {
             ? await _deleteDirectoryContents(path, moveToTrash: moveToTrash)
             : (deletedCount: 0, skippedCount: 0);
         return _formatCommandAndContentsCleanResult(
-          'Xcode Previews キャッシュを$actionVerb',
+          t.cleanXcodePreviewsDone(actionVerb),
           cmdResult: cmdResult,
           dirResult: dirResult,
           moveToTrash: moveToTrash,
+          l10n: t,
         );
 
       case CacheCategoryType.iosDeviceSupport:
@@ -1492,8 +1563,12 @@ class CacheCleanerService {
             item.targetPath != null) {
           await _removeEmptySubdirectories(item.targetPath!);
         }
-        _throwIfPathDeletionFailed(result, moveToTrash: moveToTrash);
-        return '最新版を保護し、古い ${result.deletedCount} 件を$actionVerb';
+        _throwIfPathDeletionFailed(
+          result,
+          moveToTrash: moveToTrash,
+          l10n: t,
+        );
+        return t.cleanVersionedDone(result.deletedCount, actionVerb);
 
       case CacheCategoryType.iosSimulatorRuntimes:
         await _tryRunCommand('xcrun', ['simctl', 'shutdown', 'all']);
@@ -1513,10 +1588,10 @@ class CacheCleanerService {
         }
         if (errors.isNotEmpty) {
           throw Exception(
-            '一部ランタイムの削除に失敗しました（成功 $deletedCount 件）: ${errors.join(' / ')}',
+            t.cleanRuntimesPartialError(deletedCount, errors.join(' / ')),
           );
         }
-        return '古いシミュレータランタイム $deletedCount 件を削除しました';
+        return t.cleanRuntimesDone(deletedCount);
 
       case CacheCategoryType.androidSdkSystemImages:
         final result = await _deletePaths(
@@ -1526,22 +1601,28 @@ class CacheCleanerService {
         if (item.targetPath != null) {
           await _removeEmptyDirectoriesRecursively(item.targetPath!);
         }
-        _throwIfPathDeletionFailed(result, moveToTrash: moveToTrash);
-        return '未使用のシステムイメージ ${result.deletedCount} 件を$actionVerb（使用中は保護）';
+        _throwIfPathDeletionFailed(
+          result,
+          moveToTrash: moveToTrash,
+          l10n: t,
+        );
+        return t.cleanSystemImagesDone(result.deletedCount, actionVerb);
 
       case CacheCategoryType.androidAvdCache:
         final isRunning = await _checkAndroidEmulatorRunning();
         if (isRunning) {
-          throw Exception(
-            'Android エミュレータが起動中です。エミュレータを終了してから再度実行してください。',
-          );
+          throw Exception(t.cleanEmulatorRunningError);
         }
         final result = await _deletePaths(
           item.discoveredPaths,
           moveToTrash: moveToTrash,
         );
-        _throwIfPathDeletionFailed(result, moveToTrash: moveToTrash);
-        return 'AVD スナップショット・キャッシュ ${result.deletedCount} 件を$actionVerb';
+        _throwIfPathDeletionFailed(
+          result,
+          moveToTrash: moveToTrash,
+          l10n: t,
+        );
+        return t.cleanAvdCacheDone(result.deletedCount, actionVerb);
 
       case CacheCategoryType.iosSimulators:
         // 起動中のシミュレータが存在すると erase all に失敗するため、事前にシャットダウン
@@ -1552,10 +1633,10 @@ class CacheCleanerService {
         );
         if (result.exitCode != 0) {
           throw Exception(
-            'xcrun simctl erase all に失敗しました: ${result.stderr}'.trim(),
+            t.cleanSimctlEraseFailed((result.stderr as String).trim()),
           );
         }
-        return '全シミュレータを初期状態にリセットしました';
+        return t.cleanSimulatorsDone;
 
       case CacheCategoryType.iosUnavailableSimulators:
         final cmdResult = await _tryRunCommand(
@@ -1566,16 +1647,20 @@ class CacheCleanerService {
           item.discoveredPaths,
           moveToTrash: moveToTrash,
         );
-        _throwIfPathDeletionFailed(pathResult, moveToTrash: moveToTrash);
+        _throwIfPathDeletionFailed(
+          pathResult,
+          moveToTrash: moveToTrash,
+          l10n: t,
+        );
         if (!cmdResult.succeeded && pathResult.deletedCount == 0) {
           throw Exception(
-            'xcrun simctl delete unavailable に失敗しました: ${cmdResult.errorDetail}',
+            t.cleanSimctlDeleteUnavailableFailed(cmdResult.errorDetail ?? ''),
           );
         }
-        final baseMsg = '不要なシミュレータと古い dyld キャッシュを$actionVerb（最新は保護）';
+        final baseMsg = t.cleanUnavailableSimsDone(actionVerb);
         return cmdResult.succeeded
             ? baseMsg
-            : '$baseMsg（simctl 警告: ${cmdResult.errorDetail}）';
+            : t.cleanWithSimctlWarning(baseMsg, cmdResult.errorDetail ?? '');
 
       case CacheCategoryType.cocoapods:
         final cmdResult = await _tryRunCommand(
@@ -1587,10 +1672,11 @@ class CacheCleanerService {
             ? await _deleteDirectoryContents(path, moveToTrash: moveToTrash)
             : (deletedCount: 0, skippedCount: 0);
         return _formatCommandAndContentsCleanResult(
-          'CocoaPods キャッシュを$actionVerb',
+          t.cleanCocoapodsDone(actionVerb),
           cmdResult: cmdResult,
           dirResult: dirResult,
           moveToTrash: moveToTrash,
+          l10n: t,
         );
 
       case CacheCategoryType.pubCache:
@@ -1604,45 +1690,62 @@ class CacheCleanerService {
             moveToTrash: moveToTrash,
           );
           return _formatCommandAndContentsCleanResult(
-            'Dart / Flutter パッケージキャッシュを$actionVerb',
+            t.cleanPubCacheDone(actionVerb),
             cmdResult: cmdResult,
             dirResult: dirResult,
             moveToTrash: moveToTrash,
+            l10n: t,
           );
         }
-        return 'Dart / Flutter パッケージキャッシュを削除しました';
+        return t.cleanPubCacheDeleted;
 
       case CacheCategoryType.flutterBuildDirs:
         final result = await _deletePaths(
           item.discoveredPaths,
           moveToTrash: moveToTrash,
         );
-        _throwIfPathDeletionFailed(result, moveToTrash: moveToTrash);
-        return '${result.deletedCount} 個の build/ ディレクトリを$actionVerb';
+        _throwIfPathDeletionFailed(
+          result,
+          moveToTrash: moveToTrash,
+          l10n: t,
+        );
+        return t.cleanProjectBuildDone(result.deletedCount, actionVerb);
 
       case CacheCategoryType.flutterDartToolBuild:
         final result = await _deletePaths(
           item.discoveredPaths,
           moveToTrash: moveToTrash,
         );
-        _throwIfPathDeletionFailed(result, moveToTrash: moveToTrash);
-        return '${result.deletedCount} 個の .dart_tool/build/ を$actionVerb';
+        _throwIfPathDeletionFailed(
+          result,
+          moveToTrash: moveToTrash,
+          l10n: t,
+        );
+        return t.cleanProjectDartToolBuildDone(result.deletedCount, actionVerb);
 
       case CacheCategoryType.flutterAndroidGradleDirs:
         final result = await _deletePaths(
           item.discoveredPaths,
           moveToTrash: moveToTrash,
         );
-        _throwIfPathDeletionFailed(result, moveToTrash: moveToTrash);
-        return '${result.deletedCount} 個の android/.gradle/ を$actionVerb';
+        _throwIfPathDeletionFailed(
+          result,
+          moveToTrash: moveToTrash,
+          l10n: t,
+        );
+        return t.cleanProjectGradleDone(result.deletedCount, actionVerb);
 
       case CacheCategoryType.flutterPodsDirs:
         final result = await _deletePaths(
           item.discoveredPaths,
           moveToTrash: moveToTrash,
         );
-        _throwIfPathDeletionFailed(result, moveToTrash: moveToTrash);
-        return '${result.deletedCount} 個の Pods/ ディレクトリを$actionVerb';
+        _throwIfPathDeletionFailed(
+          result,
+          moveToTrash: moveToTrash,
+          l10n: t,
+        );
+        return t.cleanProjectPodsDone(result.deletedCount, actionVerb);
 
       case CacheCategoryType.homebrewCache:
         final cmdResult = await _tryRunCommand('brew', ['cleanup', '-s']);
@@ -1651,10 +1754,11 @@ class CacheCleanerService {
             ? await _deleteDirectoryContents(path, moveToTrash: moveToTrash)
             : (deletedCount: 0, skippedCount: 0);
         return _formatCommandAndContentsCleanResult(
-          'Homebrew キャッシュを$actionVerb',
+          t.cleanHomebrewDone(actionVerb),
           cmdResult: cmdResult,
           dirResult: dirResult,
           moveToTrash: moveToTrash,
+          l10n: t,
         );
 
       case CacheCategoryType.xcodeLogs:
@@ -1666,9 +1770,10 @@ class CacheCleanerService {
           moveToTrash: moveToTrash,
         );
         return _formatContentsCleanResult(
-          'Xcode / CoreSimulator ログを$actionVerb',
+          t.cleanXcodeLogsDone(actionVerb),
           result,
           moveToTrash: moveToTrash,
+          l10n: t,
         );
 
       case CacheCategoryType.androidBuildCache:
@@ -1680,9 +1785,10 @@ class CacheCleanerService {
           moveToTrash: moveToTrash,
         );
         return _formatContentsCleanResult(
-          'Android ビルドキャッシュを$actionVerb',
+          t.cleanAndroidBuildCacheDone(actionVerb),
           result,
           moveToTrash: moveToTrash,
+          l10n: t,
         );
 
       case CacheCategoryType.nodePackageCache:
@@ -1694,9 +1800,10 @@ class CacheCleanerService {
           moveToTrash: moveToTrash,
         );
         return _formatContentsCleanResult(
-          'npm / Yarn / pnpm キャッシュを$actionVerb',
+          t.cleanNodeCacheDone(actionVerb),
           result,
           moveToTrash: moveToTrash,
+          l10n: t,
         );
     }
   }
@@ -1798,13 +1905,21 @@ class CacheCleanerService {
   void _throwIfPathDeletionFailed(
     ({int deletedCount, List<String> failedItems}) result, {
     bool moveToTrash = false,
+    required AppLocalizations l10n,
   }) {
     if (result.failedItems.isEmpty) return;
     final sample = result.failedItems.take(3).join(' / ');
-    final suffix = result.failedItems.length > 3 ? ' 他' : '';
-    final label = moveToTrash ? 'ゴミ箱移動' : '削除';
+    final suffix = result.failedItems.length > 3 ? l10n.cleanMoreSuffix : '';
+    final label =
+        moveToTrash ? l10n.cleanActionLabelTrash : l10n.cleanActionLabelDelete;
     throw Exception(
-      '一部の$labelに失敗しました（成功 ${result.deletedCount} 件 / 失敗 ${result.failedItems.length} 件）: $sample$suffix',
+      l10n.cleanPartialPathError(
+        label,
+        result.deletedCount,
+        result.failedItems.length,
+        sample,
+        suffix,
+      ),
     );
   }
 
@@ -1845,15 +1960,21 @@ class CacheCleanerService {
     String baseMessage,
     ({int deletedCount, int skippedCount}) result, {
     bool moveToTrash = false,
+    required AppLocalizations l10n,
   }) {
     if (result.skippedCount > 0 && result.deletedCount == 0) {
-      final action = moveToTrash ? 'ゴミ箱へ移動' : '削除';
+      final action = moveToTrash
+          ? l10n.cleanActionLabelTrash
+          : l10n.cleanActionLabelDelete;
       throw Exception(
-        '使用中または権限不足のため$actionできませんでした（${result.skippedCount} 件スキップ）',
+        l10n.cleanAllSkippedError(action, result.skippedCount, ''),
       );
     }
     if (result.skippedCount > 0) {
-      return '$baseMessage（使用中などの理由で ${result.skippedCount} 件をスキップ）';
+      return l10n.cleanWithNotes(
+        baseMessage,
+        l10n.cleanSkippedNote(result.skippedCount),
+      );
     }
     return baseMessage;
   }
@@ -1863,26 +1984,31 @@ class CacheCleanerService {
     required ({bool succeeded, String? errorDetail}) cmdResult,
     required ({int deletedCount, int skippedCount}) dirResult,
     bool moveToTrash = false,
+    required AppLocalizations l10n,
   }) {
     if (dirResult.skippedCount > 0 && dirResult.deletedCount == 0) {
-      final action = moveToTrash ? 'ゴミ箱へ移動' : '削除';
+      final action = moveToTrash
+          ? l10n.cleanActionLabelTrash
+          : l10n.cleanActionLabelDelete;
       final cmdNote = !cmdResult.succeeded && cmdResult.errorDetail != null
-          ? '・コマンド失敗: ${cmdResult.errorDetail}'
+          ? l10n.cleanCmdFailureNote(cmdResult.errorDetail!)
           : '';
       throw Exception(
-        '使用中または権限不足のため$actionできませんでした（${dirResult.skippedCount} 件スキップ$cmdNote）',
+        l10n.cleanAllSkippedError(action, dirResult.skippedCount, cmdNote),
       );
     }
     final notes = <String>[];
     if (dirResult.skippedCount > 0) {
-      notes.add('使用中などの理由で ${dirResult.skippedCount} 件をスキップ');
+      notes.add(l10n.cleanSkippedNote(dirResult.skippedCount));
     }
     if (!cmdResult.succeeded &&
         dirResult.deletedCount > 0 &&
         cmdResult.errorDetail != null) {
-      notes.add('コマンド警告: ${cmdResult.errorDetail}');
+      notes.add(l10n.cleanCmdWarningNote(cmdResult.errorDetail!));
     }
-    return notes.isEmpty ? baseMessage : '$baseMessage（${notes.join('・')}）';
+    return notes.isEmpty
+        ? baseMessage
+        : l10n.cleanWithNotes(baseMessage, notes.join(l10n.listSeparator));
   }
 
   Future<({bool succeeded, String? errorDetail})> _tryRunCommand(

@@ -1,6 +1,7 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/l10n_helper.dart';
 import '../models/cache_item.dart';
 
 /// ダッシュボード下部フッター（選択中サマリー・一括実行・進捗表示・中断ボタン）
@@ -38,6 +39,7 @@ class DashboardFooter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = resolveL10n(context);
     final canExecuteBatch =
         selectedCount > 0 && !isAnyScanning && !isAnyCleaning;
 
@@ -78,7 +80,7 @@ class DashboardFooter extends StatelessWidget {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Text(
-                          '選択中 ($selectedCount 項目): ',
+                          l10n.footerSelectedPrefix(selectedCount),
                           style: TextStyle(
                             fontSize: 13.5,
                             fontWeight: FontWeight.w500,
@@ -86,7 +88,7 @@ class DashboardFooter extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          '合計 ${formatBytes(selectedBytes)} 削減可能',
+                          l10n.footerReclaimable(formatBytes(selectedBytes)),
                           style: const TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w700,
@@ -118,7 +120,7 @@ class DashboardFooter extends StatelessWidget {
                     ),
                   ),
                   child: Text(
-                    cancelRequested ? '中断中...' : '中断',
+                    cancelRequested ? l10n.stoppingButton : l10n.stopButton,
                     style: const TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w600,
@@ -150,16 +152,19 @@ class DashboardFooter extends StatelessWidget {
                       ),
                       const SizedBox(width: 10),
                       Text(
-                        'クリーンアップ中 ($batchProcessedCount / $batchTotalCount)...',
+                        l10n.batchProgress(
+                          batchProcessedCount,
+                          batchTotalCount,
+                        ),
                         style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                     ] else ...[
-                      const Text(
-                        '🚀 選択した項目を一括クリーンアップ',
-                        style: TextStyle(
+                      Text(
+                        l10n.batchCleanButton,
+                        style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
                         ),

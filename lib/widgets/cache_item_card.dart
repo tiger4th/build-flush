@@ -2,6 +2,8 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
+import '../l10n/app_localizations.dart';
+import '../l10n/l10n_helper.dart';
 import '../models/cache_item.dart';
 import '../services/cache_category_catalog.dart';
 
@@ -48,6 +50,7 @@ class CacheItemCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = resolveL10n(context);
     final isInteractive = item.canClean && !isAnyCleaning;
     final showExpanded = isExpanded && item.discoveredPaths.isNotEmpty;
     final effectiveSize = item.effectiveSizeBytes;
@@ -124,7 +127,7 @@ class CacheItemCard extends StatelessWidget {
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
-                            _buildImpactBadge(item.impactLevel),
+                            _buildImpactBadge(item.impactLevel, l10n),
                             for (final tool in runningTools)
                               Container(
                                 padding: const EdgeInsets.symmetric(
@@ -142,7 +145,9 @@ class CacheItemCard extends StatelessWidget {
                                   ),
                                 ),
                                 child: Text(
-                                  '${tool.label} 起動中',
+                                  l10n.runningToolBadge(
+                                    tool.localizedLabel(l10n),
+                                  ),
                                   style: const TextStyle(
                                     fontSize: 10.5,
                                     fontWeight: FontWeight.w600,
@@ -159,9 +164,9 @@ class CacheItemCard extends StatelessWidget {
                                   CupertinoIcons.folder_open,
                                   size: 13,
                                 ),
-                                label: const Text(
-                                  '対象フォルダ変更',
-                                  style: TextStyle(fontSize: 11.5),
+                                label: Text(
+                                  l10n.changeFolderButton,
+                                  style: const TextStyle(fontSize: 11.5),
                                 ),
                                 style: OutlinedButton.styleFrom(
                                   visualDensity: VisualDensity.compact,
@@ -205,7 +210,7 @@ class CacheItemCard extends StatelessWidget {
                             if (canOpenInFinder) ...[
                               const SizedBox(width: 6),
                               Tooltip(
-                                message: 'Finder で開く',
+                                message: l10n.openInFinderTooltip,
                                 child: InkWell(
                                   onTap: onOpenInFinder,
                                   borderRadius: BorderRadius.circular(4),
@@ -239,7 +244,10 @@ class CacheItemCard extends StatelessWidget {
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Text(
-                                        '内訳 (${item.activeDiscoveredPaths.length}/${item.discoveredPaths.length})',
+                                        l10n.breakdownLabel(
+                                          item.activeDiscoveredPaths.length,
+                                          item.discoveredPaths.length,
+                                        ),
                                         style: const TextStyle(
                                           fontSize: 11.5,
                                           fontWeight: FontWeight.w600,
@@ -296,7 +304,9 @@ class CacheItemCard extends StatelessWidget {
                             const CupertinoActivityIndicator(radius: 8),
                             const SizedBox(width: 8),
                             Text(
-                              item.isCleaning ? '削除中...' : '計算中...',
+                              item.isCleaning
+                                  ? l10n.deletingLabel
+                                  : l10n.calculatingLabel,
                               style: TextStyle(
                                 fontSize: 12.5,
                                 color: isDark ? Colors.white60 : Colors.black54,
@@ -346,7 +356,10 @@ class CacheItemCard extends StatelessWidget {
                   OutlinedButton.icon(
                     onPressed: isInteractive ? onCleanSingle : null,
                     icon: const Icon(CupertinoIcons.trash, size: 14),
-                    label: const Text('削除', style: TextStyle(fontSize: 12.5)),
+                    label: Text(
+                      l10n.deleteButton,
+                      style: const TextStyle(fontSize: 12.5),
+                    ),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: const Color(0xFFFF453A),
                       side: BorderSide(
@@ -418,7 +431,7 @@ class CacheItemCard extends StatelessWidget {
                           if (p.isAbsolute(path)) ...[
                             const SizedBox(width: 6),
                             Tooltip(
-                              message: 'Finder で開く',
+                              message: l10n.openInFinderTooltip,
                               child: InkWell(
                                 onTap: () => onOpenPathInFinder(path),
                                 borderRadius: BorderRadius.circular(4),
@@ -447,9 +460,9 @@ class CacheItemCard extends StatelessWidget {
     );
   }
 
-  Widget _buildImpactBadge(CleanupImpactLevel level) {
+  Widget _buildImpactBadge(CleanupImpactLevel level, AppLocalizations l10n) {
     return Tooltip(
-      message: level.tooltip,
+      message: level.localizedTooltip(l10n),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
         decoration: BoxDecoration(
@@ -461,7 +474,7 @@ class CacheItemCard extends StatelessWidget {
           ),
         ),
         child: Text(
-          level.label,
+          level.localizedLabel(l10n),
           style: TextStyle(
             fontSize: 10.5,
             fontWeight: FontWeight.w600,

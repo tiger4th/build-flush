@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:build_flush/l10n/app_localizations.dart';
 import 'package:build_flush/main.dart';
 import 'package:build_flush/models/app_settings.dart';
 import 'package:build_flush/models/cache_item.dart';
@@ -34,7 +35,10 @@ class _FakeCacheCleanerService extends CacheCleanerService {
   }
 
   @override
-  List<CacheItem> createInitialItems({String? customProjectsRoot}) {
+  List<CacheItem> createInitialItems({
+    String? customProjectsRoot,
+    AppLocalizations? l10n,
+  }) {
     return const [
       CacheItem(
         type: CacheCategoryType.iosUnavailableSimulators,
@@ -67,6 +71,7 @@ class _FakeCacheCleanerService extends CacheCleanerService {
   Future<ScanResult> scanItem(
     CacheItem item, {
     int keepLatestCount = 1,
+    AppLocalizations? l10n,
   }) async {
     scanHistory.add(item.type);
     return scanResults[item.type] ??
@@ -77,6 +82,7 @@ class _FakeCacheCleanerService extends CacheCleanerService {
   Future<String> cleanItem(
     CacheItem item, {
     bool moveToTrash = false,
+    AppLocalizations? l10n,
   }) async {
     if (onClean != null) {
       return onClean!(item);
@@ -99,7 +105,12 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(const BuildFlushApp(autoScanOnInit: false));
+    await tester.pumpWidget(
+      const BuildFlushApp(
+        autoScanOnInit: false,
+        locale: Locale('ja'),
+      ),
+    );
 
     expect(find.text('BuildFlush'), findsOneWidget);
     expect(find.text('クリーンアップ対象項目 (28)'), findsOneWidget);
@@ -761,6 +772,72 @@ void main() {
     expect(find.textContaining('クリーンアップを中断しました'), findsOneWidget);
     expect(find.textContaining('完了 1 件 / 未処理 2 件'), findsOneWidget);
   });
+
+  testWidgets('English locale renders all primary UI in English at 820x600',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(820, 600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      const BuildFlushApp(
+        autoScanOnInit: false,
+        locale: Locale('en'),
+      ),
+    );
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('BuildFlush'), findsOneWidget);
+    expect(find.text('Cleanup Targets (28)'), findsOneWidget);
+    expect(
+      find.text('iOS DeviceSupport (Old Symbol Data)'),
+      findsOneWidget,
+    );
+    expect(find.text('Select Recommended'), findsOneWidget);
+    expect(find.text('Select All'), findsOneWidget);
+    expect(find.text('🚀 Clean Selected Items'), findsOneWidget);
+  });
+
+  testWidgets('Settings dialog switches language between English and Japanese',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final settingsService = _InMemorySettingsService();
+
+    await tester.pumpWidget(
+      BuildFlushApp(
+        autoScanOnInit: false,
+        locale: const Locale('ja'),
+        settingsService: settingsService,
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('クリーンアップ対象項目 (28)'), findsOneWidget);
+
+    await tester.tap(find.byIcon(CupertinoIcons.slider_horizontal_3));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.text('システム設定'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('English').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('保存'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect((await settingsService.load()).localeCode, 'en');
+    expect(find.text('Cleanup Targets (28)'), findsOneWidget);
+    expect(find.text('Select Recommended'), findsOneWidget);
+    expect(find.text('iOS DeviceSupport (Old Symbol Data)'), findsOneWidget);
+  });
 }
 
 class _InMemorySettingsService extends SettingsService {
@@ -781,7 +858,10 @@ class _SingleProjectFakeService extends _FakeCacheCleanerService {
   _SingleProjectFakeService({required super.scanResults});
 
   @override
-  List<CacheItem> createInitialItems({String? customProjectsRoot}) {
+  List<CacheItem> createInitialItems({
+    String? customProjectsRoot,
+    AppLocalizations? l10n,
+  }) {
     return const [
       CacheItem(
         type: CacheCategoryType.flutterBuildDirs,
@@ -806,7 +886,10 @@ class _ConcurrencyTrackingFakeService extends _FakeCacheCleanerService {
   int totalScans = 0;
 
   @override
-  List<CacheItem> createInitialItems({String? customProjectsRoot}) {
+  List<CacheItem> createInitialItems({
+    String? customProjectsRoot,
+    AppLocalizations? l10n,
+  }) {
     final allTypes = CacheCategoryType.values.take(itemCount).toList();
     return [
       for (int i = 0; i < allTypes.length; i++)
@@ -825,6 +908,7 @@ class _ConcurrencyTrackingFakeService extends _FakeCacheCleanerService {
   Future<ScanResult> scanItem(
     CacheItem item, {
     int keepLatestCount = 1,
+    AppLocalizations? l10n,
   }) async {
     totalScans++;
     currentConcurrent++;
@@ -844,7 +928,10 @@ class _PubCacheFakeCacheCleanerService extends _FakeCacheCleanerService {
   _PubCacheFakeCacheCleanerService({required super.scanResults});
 
   @override
-  List<CacheItem> createInitialItems({String? customProjectsRoot}) {
+  List<CacheItem> createInitialItems({
+    String? customProjectsRoot,
+    AppLocalizations? l10n,
+  }) {
     return const [
       CacheItem(
         type: CacheCategoryType.pubCache,
@@ -863,7 +950,10 @@ class _RuntimeFakeCacheCleanerService extends _FakeCacheCleanerService {
   _RuntimeFakeCacheCleanerService({required super.scanResults});
 
   @override
-  List<CacheItem> createInitialItems({String? customProjectsRoot}) {
+  List<CacheItem> createInitialItems({
+    String? customProjectsRoot,
+    AppLocalizations? l10n,
+  }) {
     return const [
       CacheItem(
         type: CacheCategoryType.iosSimulatorRuntimes,

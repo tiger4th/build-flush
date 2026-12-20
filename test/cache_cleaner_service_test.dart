@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:build_flush/l10n/app_localizations_en.dart';
 import 'package:build_flush/models/app_settings.dart';
 import 'package:build_flush/models/cache_item.dart';
 import 'package:build_flush/services/cache_category_catalog.dart';
@@ -1040,5 +1041,75 @@ void main() {
         CacheCategoryType.iosSimulators,
       },
     );
+  });
+
+  test('SettingsService persists localeCode and ignores invalid values',
+      () async {
+    final settingsFile = p.join(tempHome.path, 'prefs/locale_settings.json');
+    final settingsService = SettingsService(filePath: settingsFile);
+
+    await settingsService.save(const AppSettings(localeCode: 'en'));
+    expect((await settingsService.load()).localeCode, 'en');
+
+    await settingsService.save(const AppSettings(localeCode: 'ja'));
+    expect((await settingsService.load()).localeCode, 'ja');
+
+    File(settingsFile).writeAsStringSync(
+      jsonEncode({'localeCode': 'fr'}),
+    );
+    expect((await settingsService.load()).localeCode, isNull);
+  });
+
+  test('English localization returns English items, scan, and clean messages',
+      () async {
+    final en = AppLocalizationsEn();
+    final items = createInitialCacheItems(
+      homePath: tempHome.path,
+      androidSdkPath: fakeSdkPath,
+      projectsRoot: p.join(tempHome.path, 'git'),
+      l10n: en,
+    );
+    expect(items.length, 28);
+    expect(
+      items
+          .firstWhere((e) => e.type == CacheCategoryType.iosDeviceSupport)
+          .title,
+      'iOS DeviceSupport (Old Symbol Data)',
+    );
+    expect(
+      items
+          .firstWhere((e) => e.type == CacheCategoryType.gradleDaemonLogs)
+          .title,
+      'Gradle Daemon Logs (Old Versions)',
+    );
+
+    final missingItem =
+        items.firstWhere((e) => e.type == CacheCategoryType.xcodeDerivedData);
+    final scanMissing = await service.scanItem(missingItem, l10n: en);
+    expect(scanMissing.statusMessage, 'Directory not found');
+
+    final buildDir = p.join(tempHome.path, 'git/en_app/build');
+    _writeSizedFile(p.join(buildDir, 'out.bin'), 256);
+    final buildItem = items
+        .firstWhere((e) => e.type == CacheCategoryType.flutterBuildDirs)
+        .copyWith(discoveredPaths: [buildDir]);
+
+    final deleteMsg = await service.cleanItem(buildItem, l10n: en);
+    expect(deleteMsg, contains('deleted'));
+
+    final trashDir = p.join(tempHome.path, 'en_trash');
+    final trashService = CacheCleanerService(
+      homePath: tempHome.path,
+      androidSdkPath: fakeSdkPath,
+      trashPath: trashDir,
+    );
+    final buildDir2 = p.join(tempHome.path, 'git/en_app2/build');
+    _writeSizedFile(p.join(buildDir2, 'out.bin'), 256);
+    final trashMsg = await trashService.cleanItem(
+      buildItem.copyWith(discoveredPaths: [buildDir2]),
+      moveToTrash: true,
+      l10n: en,
+    );
+    expect(trashMsg, contains('moved to Trash'));
   });
 }

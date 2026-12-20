@@ -1,6 +1,7 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/l10n_helper.dart';
 import '../models/cache_item.dart';
 
 /// ダッシュボード上部ヘッダー（アプリタイトル・設定/再スキャンボタン・ストレージ使用状況バー）
@@ -34,6 +35,7 @@ class StorageSummaryHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = resolveL10n(context);
     final disk = diskSpaceInfo;
     final usedRatio = disk?.usedRatio ?? 0.0;
 
@@ -98,9 +100,9 @@ class StorageSummaryHeader extends StatelessWidget {
                                 .withValues(alpha: 0.14),
                             borderRadius: BorderRadius.circular(6),
                           ),
-                          child: const Text(
-                            'macOS Developer Cleaner',
-                            style: TextStyle(
+                          child: Text(
+                            l10n.appBadge,
+                            style: const TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
                               color: Color(0xFF0A84FF),
@@ -119,9 +121,9 @@ class StorageSummaryHeader extends StatelessWidget {
                                   .withValues(alpha: 0.16),
                               borderRadius: BorderRadius.circular(6),
                             ),
-                            child: const Text(
-                              'ゴミ箱モード',
-                              style: TextStyle(
+                            child: Text(
+                              l10n.trashModeBadge,
+                              style: const TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w600,
                                 color: Color(0xFF30D158),
@@ -133,7 +135,7 @@ class StorageSummaryHeader extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Xcode・iOS Simulator・CocoaPods・Gradle・Flutter の開発キャッシュを安全に可視化＆一括削除',
+                      l10n.appTagline,
                       style: TextStyle(
                         fontSize: 12.5,
                         color: isDark ? Colors.white60 : Colors.black54,
@@ -144,7 +146,7 @@ class StorageSummaryHeader extends StatelessWidget {
               ),
               const SizedBox(width: 12),
               Tooltip(
-                message: '設定',
+                message: l10n.settingsTooltip,
                 child: IconButton.outlined(
                   onPressed:
                       (isAnyScanning || isAnyCleaning) ? null : onOpenSettings,
@@ -162,7 +164,7 @@ class StorageSummaryHeader extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Tooltip(
-                message: '再スキャン (⌘R)',
+                message: l10n.rescanTooltip,
                 child: FilledButton.tonalIcon(
                   onPressed: (isAnyScanning || isAnyCleaning) ? null : onRescan,
                   icon: isAnyScanning
@@ -172,7 +174,9 @@ class StorageSummaryHeader extends StatelessWidget {
                           child: CupertinoActivityIndicator(radius: 7),
                         )
                       : const Icon(CupertinoIcons.refresh, size: 16),
-                  label: Text(isAnyScanning ? 'スキャン中...' : '再スキャン'),
+                  label: Text(
+                    isAnyScanning ? l10n.scanningLabel : l10n.rescanLabel,
+                  ),
                   style: FilledButton.styleFrom(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 16,
@@ -229,9 +233,9 @@ class StorageSummaryHeader extends StatelessWidget {
                           color: isDark ? Colors.white70 : Colors.black87,
                         ),
                         const SizedBox(width: 8),
-                        const Text(
-                          'Mac ストレージ状況 (Macintosh HD)',
-                          style: TextStyle(
+                        Text(
+                          l10n.storageTitle,
+                          style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                           ),
@@ -242,7 +246,11 @@ class StorageSummaryHeader extends StatelessWidget {
                             alignment: Alignment.centerRight,
                             child: disk != null
                                 ? Text(
-                                    '空き容量: ${formatBytes(disk.availableBytes)} / 総容量: ${formatBytes(disk.totalBytes)} （使用率 ${(usedRatio * 100).toStringAsFixed(1)}%）',
+                                    l10n.storageSummary(
+                                      formatBytes(disk.availableBytes),
+                                      formatBytes(disk.totalBytes),
+                                      (usedRatio * 100).toStringAsFixed(1),
+                                    ),
                                     overflow: TextOverflow.ellipsis,
                                     maxLines: 1,
                                     style: TextStyle(
@@ -253,11 +261,11 @@ class StorageSummaryHeader extends StatelessWidget {
                                           : Colors.black87,
                                     ),
                                   )
-                                : const Text(
-                                    'ストレージ情報を取得中...',
+                                : Text(
+                                    l10n.storageLoading,
                                     overflow: TextOverflow.ellipsis,
                                     maxLines: 1,
-                                    style: TextStyle(fontSize: 12),
+                                    style: const TextStyle(fontSize: 12),
                                   ),
                           ),
                         ),
@@ -301,7 +309,9 @@ class StorageSummaryHeader extends StatelessWidget {
                                         children: [
                                           Tooltip(
                                             message:
-                                                'その他の使用領域: ${formatBytes(otherUsedBytes)}',
+                                                l10n.storageTooltipOtherUsed(
+                                              formatBytes(otherUsedBytes),
+                                            ),
                                             child: AnimatedContainer(
                                               duration: const Duration(
                                                 milliseconds: 220,
@@ -313,8 +323,10 @@ class StorageSummaryHeader extends StatelessWidget {
                                             ),
                                           ),
                                           Tooltip(
-                                            message:
-                                                '開発キャッシュ（未選択）: ${formatBytes(unselectedCacheBytes)}',
+                                            message: l10n
+                                                .storageTooltipUnselectedCache(
+                                              formatBytes(unselectedCacheBytes),
+                                            ),
                                             child: AnimatedContainer(
                                               duration: const Duration(
                                                 milliseconds: 220,
@@ -326,8 +338,10 @@ class StorageSummaryHeader extends StatelessWidget {
                                             ),
                                           ),
                                           Tooltip(
-                                            message:
-                                                '選択中の削除対象キャッシュ: ${formatBytes(selectedCacheBytes)}',
+                                            message: l10n
+                                                .storageTooltipSelectedCache(
+                                              formatBytes(selectedCacheBytes),
+                                            ),
                                             child: AnimatedContainer(
                                               duration: const Duration(
                                                 milliseconds: 220,
@@ -359,21 +373,31 @@ class StorageSummaryHeader extends StatelessWidget {
                               _buildLegendDot(
                                 color: const Color(0xFF0A84FF),
                                 label: disk != null
-                                    ? 'その他の使用済み: ${formatBytes(otherUsedBytes)}'
-                                    : 'その他の使用済み: --',
+                                    ? l10n.legendOtherUsed(
+                                        formatBytes(otherUsedBytes),
+                                      )
+                                    : l10n.legendOtherUsedUnknown,
                                 isDark: isDark,
                               ),
                               _buildLegendDot(
                                 color: const Color(0xFFFF9F0A),
                                 label: disk != null
-                                    ? '対象キャッシュ合計: ${formatBytes(totalDetectedBytes)}（総容量の ${cacheOfTotalPct.toStringAsFixed(1)}% / 使用領域の ${cacheOfUsedPct.toStringAsFixed(1)}%）'
-                                    : '対象キャッシュ合計: ${formatBytes(totalDetectedBytes)}',
+                                    ? l10n.legendDetectedCacheWithPct(
+                                        formatBytes(totalDetectedBytes),
+                                        cacheOfTotalPct.toStringAsFixed(1),
+                                        cacheOfUsedPct.toStringAsFixed(1),
+                                      )
+                                    : l10n.legendDetectedCache(
+                                        formatBytes(totalDetectedBytes),
+                                      ),
                                 isDark: isDark,
                               ),
                               if (selectedBytes > 0)
                                 _buildLegendDot(
                                   color: const Color(0xFF30D158),
-                                  label: '選択中: ${formatBytes(selectedBytes)}',
+                                  label: l10n.legendSelected(
+                                    formatBytes(selectedBytes),
+                                  ),
                                   isDark: isDark,
                                 ),
                             ],
@@ -382,7 +406,9 @@ class StorageSummaryHeader extends StatelessWidget {
                         if (disk != null) ...[
                           const SizedBox(width: 12),
                           Text(
-                            '空き: ${formatBytes(disk.availableBytes)}',
+                            l10n.legendAvailable(
+                              formatBytes(disk.availableBytes),
+                            ),
                             style: TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w600,

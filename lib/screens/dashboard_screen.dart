@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
+import '../l10n/app_localizations.dart';
+import '../l10n/l10n_helper.dart';
 import '../models/app_settings.dart';
 import '../models/cache_item.dart';
 import '../services/cache_category_catalog.dart';
@@ -27,11 +29,13 @@ class DashboardScreen extends StatefulWidget {
     this.autoScanOnInit = true,
     this.service,
     this.settingsService,
+    this.onLocaleCodeChanged,
   });
 
   final bool autoScanOnInit;
   final CacheCleanerService? service;
   final SettingsService? settingsService;
+  final ValueChanged<String?>? onLocaleCodeChanged;
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
@@ -51,6 +55,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool _cancelRequested = false;
   String? _bannerMessage;
   _BannerSeverity _bannerSeverity = _BannerSeverity.success;
+  String? _lastLocaleName;
 
   // 絞り込み・並び替え・展開状態
   final TextEditingController _searchController = TextEditingController();
@@ -79,6 +84,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final l10n = resolveL10n(context);
+    if (_lastLocaleName == l10n.localeName) return;
+    _lastLocaleName = l10n.localeName;
+
+    // カスタムサービス注入時はテストのダミー文言を維持するため、標準サービス時のみ再ローカライズ
+    if (widget.service == null) {
+      final projectsRoot =
+          _settings.projectsRootPath ?? _service.defaultProjectsRoot;
+      _items = relocalizeCacheItems(
+        _items,
+        homePath: _service.homePath,
+        androidSdkPath: _service.androidSdkPath,
+        projectsRoot: projectsRoot,
+        l10n: l10n,
+      );
+    }
+  }
+
+  @override
   void dispose() {
     _searchController.dispose();
     _searchFocusNode.dispose();
@@ -95,6 +121,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _applyProjectsRootToItems(savedRoot);
       }
     });
+    if (loaded.localeCode != null) {
+      widget.onLocaleCodeChanged?.call(loaded.localeCode);
+    }
     if (widget.autoScanOnInit) {
       await _scanAll();
     }
@@ -257,6 +286,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     int index, {
     bool markScanning = true,
   }) async {
+    if (!mounted) return;
+    final l10n = resolveL10n(context);
+
     if (markScanning) {
       final current = _items[index];
       setState(() {
@@ -271,6 +303,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       final result = await _service.scanItem(
         _items[index],
         keepLatestCount: _settings.keepLatestCount,
+        l10n: l10n,
       );
       if (!mounted) return;
       setState(() {
@@ -307,8 +340,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   /// Flutter プロジェクトのルートディレクトリを変更（プロジェクト系項目すべてに連動）
   Future<void> _pickFlutterProjectsDirectory(int index) async {
+    final l10n = resolveL10n(context);
     final selectedUri = await FilePicker.pickDirectory(
-      dialogTitle: 'Flutter プロジェクトが含まれる親フォルダを選択',
+      dialogTitle: l10n.pickProjectsFolderTitle,
       initialDirectory: _items[index].targetPath,
     );
     if (selectedUri == null || !mounted) return;
@@ -331,6 +365,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Future<void> _showSettingsDialog() async {
     final previousKeep = _settings.keepLatestCount;
     final previousRoot = _settings.projectsRootPath;
+    final previousLocale = _settings.localeCode;
 
     final updated = await showDialog<AppSettings>(
       context: context,
@@ -351,12 +386,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
     });
     await _saveSettings(updated);
 
+    final localeChanged = updated.localeCode != previousLocale;
     final rootChanged = updated.projectsRootPath != previousRoot;
     final keepChanged = updated.keepLatestCount != previousKeep;
+
+    if (localeChanged) {
+      widget.onLocaleCodeChanged?.call(updated.localeCode);
+    }
+
     if (rootChanged && updated.projectsRootPath != null) {
       _service.clearProjectRootsCache(updated.projectsRootPath!);
     }
-    if (keepChanged) {
+
+    if (localeChanged && widget.autoScanOnInit) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scanAll();
+      });
+    } else if (keepChanged) {
       await _scanAll();
     } else if (rootChanged) {
       final affected = [
@@ -371,28 +417,33 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Future<void> _confirmAndCleanSingle(int index) async {
     final item = _items[index];
     if (!item.canClean || _isAnyCleaning) return;
+    final l10n = resolveL10n(context);
 
     final detailMessage = buildSingleCleanConfirmMessage(
       item,
       keepLatestCount: _settings.keepLatestCount,
       moveToTrash: _settings.moveToTrash,
+      l10n: l10n,
     );
     final commands = buildCleanupCommandsForItem(
       item,
       homePath: _service.homePath,
       moveToTrash: _settings.moveToTrash,
+      l10n: l10n,
     );
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (_) => ConfirmCleanDialog(
-        title: '「${item.title}」をクリーンアップしますか？',
+        title: l10n.confirmSingleTitle(item.title),
         message: detailMessage,
         items: commands,
         runningToolWarnings: _runningToolsForItems([item]),
         showTrashCliNote:
             _settings.moveToTrash && usesCliDirectDelete(item.type),
-        confirmLabel: _settings.moveToTrash ? 'ゴミ箱へ移動' : '削除する',
+        confirmLabel: _settings.moveToTrash
+            ? l10n.confirmActionTrash
+            : l10n.confirmActionDelete,
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -409,6 +460,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       }
     }
     if (selectedIndices.isEmpty || _isAnyCleaning) return;
+    final l10n = resolveL10n(context);
 
     final selectedItems = [for (final i in selectedIndices) _items[i]];
     final commandLines = <String>[];
@@ -424,6 +476,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           item,
           homePath: _service.homePath,
           moveToTrash: _settings.moveToTrash,
+          l10n: l10n,
         ),
       );
     }
@@ -434,13 +487,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (_) => ConfirmCleanDialog(
-        title: '選択した ${selectedIndices.length} 項目を一括クリーンアップしますか？',
-        message:
-            '以下のコマンド・${_settings.moveToTrash ? 'ゴミ箱移動' : '削除'}処理を実行します（合計 約 ${formatBytes(_selectedBytes)} 削減）:',
+        title: l10n.confirmBatchTitle(selectedIndices.length),
+        message: l10n.confirmBatchMessage(
+          _settings.moveToTrash
+              ? l10n.confirmActionTrashNoun
+              : l10n.confirmActionDeleteNoun,
+          formatBytes(_selectedBytes),
+        ),
         items: commandLines,
         runningToolWarnings: _runningToolsForItems(selectedItems),
         showTrashCliNote: _settings.moveToTrash && hasCliDelete,
-        confirmLabel: _settings.moveToTrash ? '選択項目をゴミ箱へ移動' : '一括クリーンアップを実行',
+        confirmLabel: _settings.moveToTrash
+            ? l10n.confirmBatchTrashButton
+            : l10n.confirmBatchDeleteButton,
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -449,6 +508,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> _executeCleanForIndices(List<int> indices) async {
+    final l10n = resolveL10n(context);
     final beforeBytes = calculateDeduplicatedBytes([
       for (final i in indices) _items[i],
     ]);
@@ -463,7 +523,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _items[i] = _items[i].copyWith(
           isCleaning: true,
           clearErrorMessage: true,
-          statusMessage: 'クリーンアップ中...',
+          statusMessage: l10n.itemCleaningStatus,
         );
       }
     });
@@ -482,7 +542,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             for (final remIdx in remaining) {
               _items[remIdx] = _items[remIdx].copyWith(
                 isCleaning: false,
-                statusMessage: 'ユーザーにより中断されました',
+                statusMessage: l10n.itemCanceledStatus,
               );
             }
           });
@@ -500,6 +560,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         final msg = await _service.cleanItem(
           targetItem,
           moveToTrash: _settings.moveToTrash,
+          l10n: l10n,
         );
         successCount++;
         ScanResult? scanResult;
@@ -507,6 +568,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           scanResult = await _service.scanItem(
             _items[i],
             keepLatestCount: _settings.keepLatestCount,
+            l10n: l10n,
           );
         } catch (_) {}
         if (!mounted) return;
@@ -536,6 +598,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           scanResult = await _service.scanItem(
             _items[i],
             keepLatestCount: _settings.keepLatestCount,
+            l10n: l10n,
           );
         } catch (_) {}
         if (!mounted) return;
@@ -587,27 +650,29 @@ class _DashboardScreenState extends State<DashboardScreen> {
       for (final i in indices) _items[i],
     ]);
     final freedBytes = (beforeBytes - afterBytes).clamp(0, beforeBytes);
+    final freedLabel = formatBytes(freedBytes);
 
     final _BannerSeverity severity;
     final String message;
     if (wasCanceled) {
       final remainingCount = indices.length - processedIndices.length;
       severity = _BannerSeverity.warning;
-      message =
-          'クリーンアップを中断しました（完了 $successCount 件 / 未処理 $remainingCount 件・約 ${formatBytes(freedBytes)} 削減）';
+      message = l10n.bannerCanceled(successCount, remainingCount, freedLabel);
     } else if (failureCount == 0) {
       severity = _BannerSeverity.success;
-      message =
-          'クリーンアップが完了しました（約 ${formatBytes(freedBytes)} の空き容量を確保）';
+      message = l10n.bannerSuccess(freedLabel);
     } else if (successCount > 0) {
       severity = _BannerSeverity.warning;
-      message =
-          '一部のクリーンアップでエラーが発生しました（成功 $successCount 件 / 失敗 $failureCount 件・約 ${formatBytes(freedBytes)} 削減）';
+      message = l10n.bannerPartialWarning(
+        successCount,
+        failureCount,
+        freedLabel,
+      );
     } else {
       severity = _BannerSeverity.error;
       message = freedBytes > 0
-          ? 'クリーンアップに失敗しました（失敗 $failureCount 件・約 ${formatBytes(freedBytes)} 削減済み）'
-          : 'クリーンアップに失敗しました（$failureCount 件のエラーを確認してください）';
+          ? l10n.bannerFailureWithFreed(failureCount, freedLabel)
+          : l10n.bannerFailure(failureCount);
     }
 
     setState(() {
@@ -688,6 +753,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = resolveL10n(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bgColor = isDark ? const Color(0xFF16171B) : const Color(0xFFF3F4F8);
     final cardColor = isDark ? const Color(0xFF21232A) : Colors.white;
@@ -746,8 +812,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 isDark,
                 allCleanableSelected,
                 visibleIndices.length,
+                l10n,
               ),
-              _buildFilterBar(isDark, borderColor),
+              _buildFilterBar(isDark, borderColor, l10n),
               Expanded(
                 child: visibleIndices.isEmpty
                     ? Center(
@@ -761,7 +828,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             ),
                             const SizedBox(height: 10),
                             Text(
-                              '条件に一致する項目がありません',
+                              l10n.emptyFilterResult,
                               style: TextStyle(
                                 fontSize: 13.5,
                                 color: isDark ? Colors.white60 : Colors.black54,
@@ -770,7 +837,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             const SizedBox(height: 10),
                             OutlinedButton(
                               onPressed: _resetFilters,
-                              child: const Text('フィルタをリセット'),
+                              child: Text(l10n.resetFilters),
                             ),
                           ],
                         ),
@@ -911,6 +978,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     bool isDark,
     bool allCleanableSelected,
     int visibleCount,
+    AppLocalizations l10n,
   ) {
     final cleanableItems = _items.where((e) => e.canClean).toList();
     final hasCleanable = cleanableItems.isNotEmpty;
@@ -922,8 +990,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
         );
     final hasAnySelected = _selectedCount > 0;
     final countLabel = _hasActiveFilters
-        ? 'クリーンアップ対象項目 ($visibleCount / ${_items.length})'
-        : 'クリーンアップ対象項目 (${_items.length})';
+        ? l10n.toolbarTitleFiltered(visibleCount, _items.length)
+        : l10n.toolbarTitleAll(_items.length);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 10, 24, 4),
@@ -956,9 +1024,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     CupertinoIcons.sparkles,
                     size: 15,
                   ),
-                  label: const Text(
-                    '推奨項目のみ選択',
-                    style: TextStyle(fontSize: 12.5),
+                  label: Text(
+                    l10n.selectRecommended,
+                    style: const TextStyle(fontSize: 12.5),
                   ),
                 ),
                 TextButton.icon(
@@ -972,9 +1040,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     CupertinoIcons.checkmark_square,
                     size: 16,
                   ),
-                  label: const Text(
-                    'すべて選択',
-                    style: TextStyle(fontSize: 12.5),
+                  label: Text(
+                    l10n.selectAll,
+                    style: const TextStyle(fontSize: 12.5),
                   ),
                 ),
                 TextButton.icon(
@@ -986,9 +1054,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     CupertinoIcons.clear,
                     size: 15,
                   ),
-                  label: const Text(
-                    '選択解除',
-                    style: TextStyle(fontSize: 12.5),
+                  label: Text(
+                    l10n.deselectAll,
+                    style: const TextStyle(fontSize: 12.5),
                   ),
                 ),
               ],
@@ -999,13 +1067,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  Widget _buildFilterBar(bool isDark, Color borderColor) {
-    const impactOptions = <(CleanupImpactLevel?, String)>[
-      (null, 'すべて'),
-      (CleanupImpactLevel.recommended, '推奨'),
-      (CleanupImpactLevel.rebuildNeeded, '再ビルド'),
-      (CleanupImpactLevel.redownloadNeeded, '再取得'),
-      (CleanupImpactLevel.caution, '要確認'),
+  Widget _buildFilterBar(
+    bool isDark,
+    Color borderColor,
+    AppLocalizations l10n,
+  ) {
+    final impactOptions = <(CleanupImpactLevel?, String)>[
+      (null, l10n.filterAll),
+      (CleanupImpactLevel.recommended, l10n.filterRecommended),
+      (CleanupImpactLevel.rebuildNeeded, l10n.filterRebuild),
+      (CleanupImpactLevel.redownloadNeeded, l10n.filterRedownload),
+      (CleanupImpactLevel.caution, l10n.filterCaution),
     ];
 
     return Padding(
@@ -1024,7 +1096,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               onChanged: (value) => setState(() => _searchQuery = value),
               style: const TextStyle(fontSize: 12.5),
               decoration: InputDecoration(
-                hintText: '項目名・パスで検索...',
+                hintText: l10n.searchHint,
                 hintStyle: TextStyle(
                   fontSize: 12,
                   color: isDark ? Colors.white38 : Colors.black45,
@@ -1072,7 +1144,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
               onSelected: (_) => setState(() => _impactFilter = level),
             ),
           FilterChip(
-            label: const Text('0 MB を隠す', style: TextStyle(fontSize: 11.5)),
+            label: Text(
+              l10n.hideZeroSize,
+              style: const TextStyle(fontSize: 11.5),
+            ),
             selected: _hideZeroSize,
             visualDensity: VisualDensity.compact,
             materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -1088,7 +1163,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
             },
             icon: const Icon(CupertinoIcons.arrow_up_arrow_down, size: 12),
             label: Text(
-              _sortMode == _SortMode.impactOrder ? '推奨度順' : 'サイズ順',
+              _sortMode == _SortMode.impactOrder
+                  ? l10n.sortImpactOrder
+                  : l10n.sortSizeDesc,
               style: const TextStyle(fontSize: 11.5),
             ),
             style: OutlinedButton.styleFrom(
