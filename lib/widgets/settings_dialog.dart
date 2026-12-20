@@ -181,12 +181,12 @@ class _SettingsDialogState extends State<SettingsDialog> {
                           child: Text(l10n.settingsLanguageSystem),
                         ),
                         DropdownMenuItem(
-                          value: 'ja',
-                          child: Text(l10n.settingsLanguageJapanese),
-                        ),
-                        DropdownMenuItem(
                           value: 'en',
                           child: Text(l10n.settingsLanguageEnglish),
+                        ),
+                        DropdownMenuItem(
+                          value: 'ja',
+                          child: Text(l10n.settingsLanguageJapanese),
                         ),
                       ],
                       onChanged: (val) {

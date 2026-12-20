@@ -826,6 +826,10 @@ void main() {
     await tester.tap(find.text('システム設定'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      tester.getTopLeft(find.text('English').last).dy,
+      lessThan(tester.getTopLeft(find.text('日本語').last).dy),
+    );
     await tester.tap(find.text('English').last);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
