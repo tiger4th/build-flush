@@ -439,6 +439,21 @@ class AppLocalizationsJa extends AppLocalizations {
   String get settingsRemoveFolderTooltip => 'このフォルダを削除';
 
   @override
+  String get settingsThemeTitle => '外観';
+
+  @override
+  String get settingsThemeSubtitle => 'ライト・ダーク、または macOS のシステム設定に従うか選択します';
+
+  @override
+  String get settingsThemeSystem => 'システム設定';
+
+  @override
+  String get settingsThemeLight => 'ライト';
+
+  @override
+  String get settingsThemeDark => 'ダーク';
+
+  @override
   String get settingsLanguageTitle => '言語';
 
   @override

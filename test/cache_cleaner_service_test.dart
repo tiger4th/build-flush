@@ -1284,4 +1284,21 @@ void main() {
     expect(cleanScan.statusMessage, 'クリーンな状態です');
     expect(cleanScan.statusTone, CacheStatusTone.neutral);
   });
+
+  test('SettingsService persists themeModeCode and ignores invalid values',
+      () async {
+    final settingsFile = p.join(tempHome.path, 'prefs/theme_settings.json');
+    final settingsService = SettingsService(filePath: settingsFile);
+
+    await settingsService.save(const AppSettings(themeModeCode: 'dark'));
+    expect((await settingsService.load()).themeModeCode, 'dark');
+
+    await settingsService.save(const AppSettings(themeModeCode: 'light'));
+    expect((await settingsService.load()).themeModeCode, 'light');
+
+    File(settingsFile).writeAsStringSync(
+      jsonEncode({'themeModeCode': 'sepia'}),
+    );
+    expect((await settingsService.load()).themeModeCode, isNull);
+  });
 }

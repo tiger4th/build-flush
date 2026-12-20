@@ -34,6 +34,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
     widget.initialSettings.projectsRootPaths ?? widget.defaultProjectsRoots,
   );
   late String? _localeCode = widget.initialSettings.localeCode;
+  late String? _themeModeCode = widget.initialSettings.themeModeCode;
 
   Future<void> _addProjectsRoot(String title) async {
     String? pickedPath;
@@ -179,6 +180,58 @@ class _SettingsDialogState extends State<SettingsDialog> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
+                            l10n.settingsThemeTitle,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            l10n.settingsThemeSubtitle,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: isDark ? Colors.white60 : Colors.black54,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    DropdownButton<String>(
+                      key: const Key('settings_theme_dropdown'),
+                      value: _themeModeCode ?? 'system',
+                      items: [
+                        DropdownMenuItem(
+                          value: 'system',
+                          child: Text(l10n.settingsThemeSystem),
+                        ),
+                        DropdownMenuItem(
+                          value: 'light',
+                          child: Text(l10n.settingsThemeLight),
+                        ),
+                        DropdownMenuItem(
+                          value: 'dark',
+                          child: Text(l10n.settingsThemeDark),
+                        ),
+                      ],
+                      onChanged: (val) {
+                        if (val == null) return;
+                        setState(() {
+                          _themeModeCode = val == 'system' ? null : val;
+                        });
+                      },
+                    ),
+                  ],
+                ),
+                const Divider(height: 24),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
                             l10n.settingsLanguageTitle,
                             style: const TextStyle(
                               fontSize: 13.5,
@@ -198,6 +251,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                     ),
                     const SizedBox(width: 12),
                     DropdownButton<String>(
+                      key: const Key('settings_language_dropdown'),
                       value: _localeCode ?? 'system',
                       items: [
                         DropdownMenuItem(
@@ -384,6 +438,8 @@ class _SettingsDialogState extends State<SettingsDialog> {
                             clearProjectsRootPaths: _isAutoDetected,
                             localeCode: _localeCode,
                             clearLocaleCode: _localeCode == null,
+                            themeModeCode: _themeModeCode,
+                            clearThemeModeCode: _themeModeCode == null,
                           ),
                         );
                       },

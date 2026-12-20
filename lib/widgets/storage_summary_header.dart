@@ -79,7 +79,10 @@ class StorageSummaryHeader extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 4,
                       children: [
                         const Text(
                           'BuildFlush',
@@ -89,7 +92,6 @@ class StorageSummaryHeader extends StatelessWidget {
                             letterSpacing: -0.4,
                           ),
                         ),
-                        const SizedBox(width: 10),
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 8,
@@ -109,8 +111,7 @@ class StorageSummaryHeader extends StatelessWidget {
                             ),
                           ),
                         ),
-                        if (moveToTrash) ...[
-                          const SizedBox(width: 8),
+                        if (moveToTrash)
                           Container(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 8,
@@ -130,7 +131,6 @@ class StorageSummaryHeader extends StatelessWidget {
                               ),
                             ),
                           ),
-                        ],
                       ],
                     ),
                     const SizedBox(height: 2),

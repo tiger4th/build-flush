@@ -30,12 +30,14 @@ class DashboardScreen extends StatefulWidget {
     this.service,
     this.settingsService,
     this.onLocaleCodeChanged,
+    this.onThemeModeCodeChanged,
   });
 
   final bool autoScanOnInit;
   final CacheCleanerService? service;
   final SettingsService? settingsService;
   final ValueChanged<String?>? onLocaleCodeChanged;
+  final ValueChanged<String?>? onThemeModeCodeChanged;
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
@@ -124,6 +126,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     });
     if (loaded.localeCode != null) {
       widget.onLocaleCodeChanged?.call(loaded.localeCode);
+    }
+    if (loaded.themeModeCode != null) {
+      widget.onThemeModeCodeChanged?.call(loaded.themeModeCode);
     }
     if (widget.autoScanOnInit) {
       await _scanAll();
@@ -354,6 +359,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final previousKeep = _settings.keepLatestCount;
     final previousEffectiveRoots = List<String>.of(_effectiveProjectsRoots);
     final previousLocale = _settings.localeCode;
+    final previousTheme = _settings.themeModeCode;
 
     final updated = await showDialog<AppSettings>(
       context: context,
@@ -379,10 +385,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
     await _saveSettings(updated);
 
     final localeChanged = updated.localeCode != previousLocale;
+    final themeChanged = updated.themeModeCode != previousTheme;
     final keepChanged = updated.keepLatestCount != previousKeep;
 
     if (localeChanged) {
       widget.onLocaleCodeChanged?.call(updated.localeCode);
+    }
+    if (themeChanged) {
+      widget.onThemeModeCodeChanged?.call(updated.themeModeCode);
     }
 
     if (rootChanged) {

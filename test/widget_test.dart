@@ -824,7 +824,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    await tester.tap(find.text('システム設定'));
+    await tester.tap(find.byKey(const Key('settings_language_dropdown')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(
@@ -1038,6 +1038,95 @@ void main() {
         tester.widget<Text>(find.text('対象フォルダが未設定です（設定から追加すると検出できます）'));
     expect(infoText.style?.color, const Color(0xFF0A84FF));
     expect(find.byIcon(CupertinoIcons.info_circle_fill), findsOneWidget);
+  });
+
+  testWidgets(
+      'Settings dialog switches between light, dark, and system theme modes',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final settingsService = _InMemorySettingsService();
+
+    await tester.pumpWidget(
+      BuildFlushApp(
+        autoScanOnInit: false,
+        locale: const Locale('ja'),
+        themeMode: ThemeMode.light,
+        settingsService: settingsService,
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    // ヘッダーにクイック切替ボタン（月・太陽アイコン）は置かない
+    expect(find.byIcon(CupertinoIcons.moon), findsNothing);
+    expect(find.byIcon(CupertinoIcons.sun_max), findsNothing);
+    expect(
+      tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
+      ThemeMode.light,
+    );
+
+    // 設定ダイアログからダーク → 保存
+    await tester.tap(find.byIcon(CupertinoIcons.slider_horizontal_3));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const Key('settings_theme_dropdown')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('ダーク').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('保存'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect((await settingsService.load()).themeModeCode, 'dark');
+    expect(
+      tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
+      ThemeMode.dark,
+    );
+
+    // 設定ダイアログからライト → 保存
+    await tester.tap(find.byIcon(CupertinoIcons.slider_horizontal_3));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const Key('settings_theme_dropdown')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('ライト').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('保存'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect((await settingsService.load()).themeModeCode, 'light');
+    expect(
+      tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
+      ThemeMode.light,
+    );
+
+    // 設定ダイアログからシステム設定 → null 保存 & ThemeMode.system
+    await tester.tap(find.byIcon(CupertinoIcons.slider_horizontal_3));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const Key('settings_theme_dropdown')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('システム設定').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('保存'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect((await settingsService.load()).themeModeCode, isNull);
+    expect(
+      tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
+      ThemeMode.system,
+    );
   });
 }
 

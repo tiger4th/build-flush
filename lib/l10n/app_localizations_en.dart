@@ -454,6 +454,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsRemoveFolderTooltip => 'Remove folder';
 
   @override
+  String get settingsThemeTitle => 'Appearance';
+
+  @override
+  String get settingsThemeSubtitle =>
+      'Choose Light, Dark, or follow macOS system appearance';
+
+  @override
+  String get settingsThemeSystem => 'System Default';
+
+  @override
+  String get settingsThemeLight => 'Light';
+
+  @override
+  String get settingsThemeDark => 'Dark';
+
+  @override
   String get settingsLanguageTitle => 'Language';
 
   @override

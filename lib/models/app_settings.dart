@@ -7,6 +7,7 @@ class AppSettings {
     this.keepLatestCount = 1,
     this.moveToTrash = false,
     this.localeCode,
+    this.themeModeCode,
   });
 
   /// Flutter プロジェクト親フォルダ一覧（`null` = 自動検出モード、`[]` = 明示的に未設定）
@@ -17,12 +18,23 @@ class AppSettings {
   /// 表示言語コード（`null` = システム言語、`'ja'` = 日本語、`'en'` = English）
   final String? localeCode;
 
+  /// 外観テーマコード（`null` = システム設定、`'light'` = ライト、`'dark'` = ダーク）
+  final String? themeModeCode;
+
   static const Set<String> supportedLocaleCodes = {'ja', 'en'};
+  static const Set<String> supportedThemeModeCodes = {'light', 'dark'};
 
   static int clampKeepLatestCount(int value) => value.clamp(1, 5);
 
   static String? normalizeLocaleCode(String? value) {
     if (value == null || !supportedLocaleCodes.contains(value)) {
+      return null;
+    }
+    return value;
+  }
+
+  static String? normalizeThemeModeCode(String? value) {
+    if (value == null || !supportedThemeModeCodes.contains(value)) {
       return null;
     }
     return value;
@@ -51,6 +63,8 @@ class AppSettings {
     bool? moveToTrash,
     String? localeCode,
     bool clearLocaleCode = false,
+    String? themeModeCode,
+    bool clearThemeModeCode = false,
   }) {
     return AppSettings(
       projectsRootPaths: clearProjectsRootPaths
@@ -65,17 +79,22 @@ class AppSettings {
       localeCode: clearLocaleCode
           ? null
           : normalizeLocaleCode(localeCode ?? this.localeCode),
+      themeModeCode: clearThemeModeCode
+          ? null
+          : normalizeThemeModeCode(themeModeCode ?? this.themeModeCode),
     );
   }
 
   Map<String, dynamic> toJson() {
     final normalizedRoots = normalizeProjectsRootPaths(projectsRootPaths);
     final normalizedLocale = normalizeLocaleCode(localeCode);
+    final normalizedThemeMode = normalizeThemeModeCode(themeModeCode);
     return {
       'projectsRootPaths': ?normalizedRoots,
       'keepLatestCount': clampKeepLatestCount(keepLatestCount),
       'moveToTrash': moveToTrash,
       'localeCode': ?normalizedLocale,
+      'themeModeCode': ?normalizedThemeMode,
     };
   }
 
@@ -94,12 +113,16 @@ class AppSettings {
     final rawKeep = json['keepLatestCount'];
     final rawTrash = json['moveToTrash'];
     final rawLocale = json['localeCode'];
+    final rawThemeMode = json['themeModeCode'];
     return AppSettings(
       projectsRootPaths: parsedRoots,
       keepLatestCount: rawKeep is int ? clampKeepLatestCount(rawKeep) : 1,
       moveToTrash: rawTrash is bool ? rawTrash : false,
       localeCode:
           rawLocale is String ? normalizeLocaleCode(rawLocale) : null,
+      themeModeCode: rawThemeMode is String
+          ? normalizeThemeModeCode(rawThemeMode)
+          : null,
     );
   }
 }

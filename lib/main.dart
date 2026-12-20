@@ -14,11 +14,13 @@ class BuildFlushApp extends StatefulWidget {
     this.autoScanOnInit = true,
     this.settingsService,
     this.locale,
+    this.themeMode,
   });
 
   final bool autoScanOnInit;
   final SettingsService? settingsService;
   final Locale? locale;
+  final ThemeMode? themeMode;
 
   @override
   State<BuildFlushApp> createState() => _BuildFlushAppState();
@@ -27,6 +29,8 @@ class BuildFlushApp extends StatefulWidget {
 class _BuildFlushAppState extends State<BuildFlushApp> {
   bool _hasLocaleOverride = false;
   Locale? _localeOverride;
+  bool _hasThemeModeOverride = false;
+  ThemeMode _themeModeOverride = ThemeMode.system;
 
   void _handleLocaleCodeChanged(String? localeCode) {
     final nextLocale =
@@ -40,10 +44,28 @@ class _BuildFlushAppState extends State<BuildFlushApp> {
     });
   }
 
+  void _handleThemeModeCodeChanged(String? themeModeCode) {
+    final nextThemeMode = switch (themeModeCode) {
+      'light' => ThemeMode.light,
+      'dark' => ThemeMode.dark,
+      _ => ThemeMode.system,
+    };
+    if (_hasThemeModeOverride && _themeModeOverride == nextThemeMode) {
+      return;
+    }
+    setState(() {
+      _hasThemeModeOverride = true;
+      _themeModeOverride = nextThemeMode;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final effectiveLocale =
         _hasLocaleOverride ? _localeOverride : widget.locale;
+    final effectiveThemeMode = _hasThemeModeOverride
+        ? _themeModeOverride
+        : (widget.themeMode ?? ThemeMode.system);
 
     return MaterialApp(
       title: 'BuildFlush',
@@ -54,7 +76,7 @@ class _BuildFlushAppState extends State<BuildFlushApp> {
         ...GlobalMaterialLocalizations.delegates,
       ],
       supportedLocales: AppLocalizations.supportedLocales,
-      themeMode: ThemeMode.system,
+      themeMode: effectiveThemeMode,
       theme: ThemeData(
         useMaterial3: true,
         brightness: Brightness.light,
@@ -78,6 +100,7 @@ class _BuildFlushAppState extends State<BuildFlushApp> {
         settingsService: widget.settingsService ??
             (widget.autoScanOnInit ? SettingsService() : null),
         onLocaleCodeChanged: _handleLocaleCodeChanged,
+        onThemeModeCodeChanged: _handleThemeModeCodeChanged,
       ),
     );
   }
