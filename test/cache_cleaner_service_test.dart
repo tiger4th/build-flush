@@ -1261,4 +1261,26 @@ void main() {
     expect(migrated.projectsRootPaths, ['/Users/example/legacy']);
     expect(migrated.keepLatestCount, 2);
   });
+
+  test('ScanResult sets statusTone appropriately for neutral vs warning states',
+      () async {
+    // 存在しないフォルダ指定時は warning
+    final missingRoot = p.join(tempHome.path, 'does_not_exist');
+    final missingItems =
+        service.createInitialItems(customProjectsRoots: [missingRoot]);
+    final missingBuild = missingItems
+        .firstWhere((e) => e.type == CacheCategoryType.flutterBuildDirs);
+    final missingScan = await service.scanItem(missingBuild);
+    expect(missingScan.statusTone, CacheStatusTone.warning);
+
+    // 通常のクリーンな状態（空ディレクトリ）は neutral
+    final cleanDir = p.join(tempHome.path, 'clean_derived');
+    Directory(cleanDir).createSync(recursive: true);
+    final derivedItem =
+        _itemByType(service, CacheCategoryType.xcodeDerivedData)
+            .copyWith(targetPath: cleanDir);
+    final cleanScan = await service.scanItem(derivedItem);
+    expect(cleanScan.statusMessage, 'クリーンな状態です');
+    expect(cleanScan.statusTone, CacheStatusTone.neutral);
+  });
 }

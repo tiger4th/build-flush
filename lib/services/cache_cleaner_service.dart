@@ -22,6 +22,7 @@ class ScanResult {
     this.discoveredPathSizes = const {},
     this.overlappingBytesByType = const {},
     this.statusMessage,
+    this.statusTone = CacheStatusTone.neutral,
   });
 
   final int sizeBytes;
@@ -31,6 +32,7 @@ class ScanResult {
   final Map<String, int> discoveredPathSizes;
   final Map<CacheCategoryType, int> overlappingBytesByType;
   final String? statusMessage;
+  final CacheStatusTone statusTone;
 }
 
 /// Mac 開発者キャッシュのスキャン・削除を担当するサービス
@@ -747,6 +749,7 @@ class CacheCleanerService {
           sizeBytes: 0,
           exists: false,
           statusMessage: l10n.statusRuntimesFetchFailed,
+          statusTone: CacheStatusTone.warning,
         );
       }
 
@@ -785,6 +788,7 @@ class CacheCleanerService {
         sizeBytes: 0,
         exists: false,
         statusMessage: l10n.statusRuntimesFetchFailed,
+        statusTone: CacheStatusTone.warning,
       );
     }
   }
@@ -815,6 +819,7 @@ class CacheCleanerService {
         sizeBytes: 0,
         exists: false,
         statusMessage: l10n.statusSelectedFolderNotFound,
+        statusTone: CacheStatusTone.warning,
       );
     }
 
@@ -1100,6 +1105,7 @@ class CacheCleanerService {
               exists: true,
               discoveredPaths: const [],
               statusMessage: l10n.statusAvdReadFailedProtected,
+              statusTone: CacheStatusTone.warning,
             );
           }
         }

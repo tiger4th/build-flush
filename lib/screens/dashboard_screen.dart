@@ -333,6 +333,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           isScanning: false,
           statusMessage: result.statusMessage,
           clearStatusMessage: result.statusMessage == null,
+          statusTone: result.statusTone,
         );
         final shouldKeepSelected = updated.isSelected && updated.canClean;
         _items[index] = updated.copyWith(isSelected: shouldKeepSelected);
@@ -514,6 +515,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           isCleaning: true,
           clearErrorMessage: true,
           statusMessage: l10n.itemCleaningStatus,
+          statusTone: CacheStatusTone.neutral,
         );
       }
     });
@@ -533,6 +535,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               _items[remIdx] = _items[remIdx].copyWith(
                 isCleaning: false,
                 statusMessage: l10n.itemCanceledStatus,
+                statusTone: CacheStatusTone.warning,
               );
             }
           });
@@ -579,6 +582,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             excludedPaths: filteredExcluded,
             overlappingBytesByType: scanResult?.overlappingBytesByType,
             statusMessage: msg,
+            statusTone: CacheStatusTone.success,
           );
         });
       } catch (e) {
@@ -609,6 +613,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             overlappingBytesByType: scanResult?.overlappingBytesByType,
             statusMessage: scanResult?.statusMessage,
             clearStatusMessage: scanResult?.statusMessage == null,
+            statusTone: scanResult?.statusTone ?? CacheStatusTone.neutral,
             errorMessage: e.toString(),
           );
           _items[i] = updated.copyWith(

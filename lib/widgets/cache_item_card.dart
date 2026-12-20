@@ -295,13 +295,9 @@ class CacheItemCard extends StatelessWidget {
                         ),
                         if (item.statusMessage != null) ...[
                           const SizedBox(height: 4),
-                          Text(
+                          _buildStatusMessageRow(
                             item.statusMessage!,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w500,
-                              color: item.accentColor,
-                            ),
+                            item.statusTone,
                           ),
                         ],
                         if (item.errorMessage != null) ...[
@@ -481,6 +477,50 @@ class CacheItemCard extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+
+  Widget _buildStatusMessageRow(String message, CacheStatusTone tone) {
+    final Color color;
+    final IconData? icon;
+    switch (tone) {
+      case CacheStatusTone.neutral:
+        color = isDark ? Colors.white60 : Colors.black54;
+        icon = null;
+      case CacheStatusTone.success:
+        color = const Color(0xFF30D158);
+        icon = CupertinoIcons.checkmark_circle_fill;
+      case CacheStatusTone.warning:
+        color = const Color(0xFFFF9F0A);
+        icon = CupertinoIcons.exclamationmark_triangle_fill;
+    }
+
+    if (icon == null) {
+      return Text(
+        message,
+        style: TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w500,
+          color: color,
+        ),
+      );
+    }
+
+    return Row(
+      children: [
+        Icon(icon, size: 12, color: color),
+        const SizedBox(width: 4),
+        Expanded(
+          child: Text(
+            message,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w500,
+              color: color,
+            ),
+          ),
+        ),
+      ],
     );
   }
 

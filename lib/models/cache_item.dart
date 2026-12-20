@@ -177,6 +177,18 @@ extension RunningDevToolExt on RunningDevTool {
   }
 }
 
+/// 状態メッセージの表示トーン（影響度バッジとは独立してメッセージの意味を表す）
+enum CacheStatusTone {
+  /// 通常情報（例: クリーンな状態・保護中・検出件数・未設定）
+  neutral,
+
+  /// 処理成功（例: 削除・ゴミ箱移動完了）
+  success,
+
+  /// 警告（例: 情報取得失敗・中断・フォルダ不存在）
+  warning,
+}
+
 /// 各クリーンアップ項目の状態を表すモデル
 class CacheItem {
   const CacheItem({
@@ -199,6 +211,7 @@ class CacheItem {
     this.isScanning = false,
     this.isCleaning = false,
     this.statusMessage,
+    this.statusTone = CacheStatusTone.neutral,
     this.errorMessage,
   });
 
@@ -221,9 +234,10 @@ class CacheItem {
   final bool isScanning;
   final bool isCleaning;
   final String? statusMessage;
+  final CacheStatusTone statusTone;
   final String? errorMessage;
 
-  /// アイコンやステータス表示に使うアクセントカラーは影響度バッジの色と統一
+  /// アイコンに使うアクセントカラーは影響度バッジの色と統一
   Color get accentColor => impactLevel.color;
 
   /// 除外されていない実行対象の検出パス一覧
@@ -272,6 +286,7 @@ class CacheItem {
     bool? isCleaning,
     String? statusMessage,
     bool clearStatusMessage = false,
+    CacheStatusTone? statusTone,
     String? errorMessage,
     bool clearErrorMessage = false,
   }) {
@@ -297,6 +312,9 @@ class CacheItem {
       isCleaning: isCleaning ?? this.isCleaning,
       statusMessage:
           clearStatusMessage ? null : (statusMessage ?? this.statusMessage),
+      statusTone: clearStatusMessage
+          ? CacheStatusTone.neutral
+          : (statusTone ?? this.statusTone),
       errorMessage:
           clearErrorMessage ? null : (errorMessage ?? this.errorMessage),
     );

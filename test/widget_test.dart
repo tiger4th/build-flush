@@ -947,6 +947,70 @@ void main() {
     await tester.pumpAndSettle();
     expect(savedSettings?.projectsRootPaths, isNull);
   });
+
+  testWidgets(
+      'Status message colors follow statusTone instead of impact accentColor',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    const gb = 1024 * 1024 * 1024;
+    late _FakeCacheCleanerService service;
+    service = _FakeCacheCleanerService(
+      scanResults: {
+        // 推奨（緑バッジ）でも警告トーンならアンバー
+        CacheCategoryType.iosUnavailableSimulators: const ScanResult(
+          sizeBytes: 0,
+          exists: false,
+          statusMessage: 'ランタイム情報を取得できませんでした',
+          statusTone: CacheStatusTone.warning,
+        ),
+        // 要確認（赤バッジ）でも通常メッセージならニュートラルグレー
+        CacheCategoryType.iosSimulators: const ScanResult(
+          sizeBytes: 0,
+          exists: true,
+          statusMessage: 'クリーンな状態です',
+        ),
+        // 削除成功時は緑
+        CacheCategoryType.homebrewCache: const ScanResult(
+          sizeBytes: 1 * gb,
+          exists: true,
+        ),
+      },
+      onClean: (item) async {
+        service.scanResults[item.type] =
+            const ScanResult(sizeBytes: 0, exists: true);
+        return 'Homebrew キャッシュを削除しました';
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(home: DashboardScreen(service: service)),
+    );
+    await tester.pumpAndSettle();
+
+    final cleanText = tester.widget<Text>(find.text('クリーンな状態です'));
+    expect(cleanText.style?.color, isNot(const Color(0xFFFF453A)));
+    expect(cleanText.style?.color, Colors.black54);
+
+    final warnText = tester.widget<Text>(find.text('ランタイム情報を取得できませんでした'));
+    expect(warnText.style?.color, const Color(0xFFFF9F0A));
+    expect(warnText.style?.color, isNot(const Color(0xFF30D158)));
+    expect(
+      find.byIcon(CupertinoIcons.exclamationmark_triangle_fill),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('削除').at(2));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('削除する'));
+    await tester.pumpAndSettle();
+
+    final successText = tester.widget<Text>(find.text('Homebrew キャッシュを削除しました'));
+    expect(successText.style?.color, const Color(0xFF30D158));
+    expect(find.byIcon(CupertinoIcons.checkmark_circle_fill), findsOneWidget);
+  });
 }
 
 class _InMemorySettingsService extends SettingsService {
