@@ -1011,6 +1011,34 @@ void main() {
     expect(successText.style?.color, const Color(0xFF30D158));
     expect(find.byIcon(CupertinoIcons.checkmark_circle_fill), findsOneWidget);
   });
+
+  testWidgets('Status message info tone renders blue text with info icon',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final service = _SingleProjectFakeService(
+      scanResults: {
+        CacheCategoryType.flutterBuildDirs: const ScanResult(
+          sizeBytes: 0,
+          exists: false,
+          statusMessage: '対象フォルダが未設定です（設定から追加すると検出できます）',
+          statusTone: CacheStatusTone.info,
+        ),
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(home: DashboardScreen(service: service)),
+    );
+    await tester.pumpAndSettle();
+
+    final infoText =
+        tester.widget<Text>(find.text('対象フォルダが未設定です（設定から追加すると検出できます）'));
+    expect(infoText.style?.color, const Color(0xFF0A84FF));
+    expect(find.byIcon(CupertinoIcons.info_circle_fill), findsOneWidget);
+  });
 }
 
 class _InMemorySettingsService extends SettingsService {

@@ -1161,6 +1161,7 @@ void main() {
     expect(emptyScan.exists, isFalse);
     expect(emptyScan.discoveredPaths, isEmpty);
     expect(emptyScan.statusMessage, '対象フォルダが未設定です（設定から追加すると検出できます）');
+    expect(emptyScan.statusTone, CacheStatusTone.info);
 
     // 複数ルート（包含関係あり）でも重複なく 1 回ずつ検出
     final multiItems = service.createInitialItems(

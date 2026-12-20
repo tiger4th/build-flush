@@ -179,8 +179,11 @@ extension RunningDevToolExt on RunningDevTool {
 
 /// 状態メッセージの表示トーン（影響度バッジとは独立してメッセージの意味を表す）
 enum CacheStatusTone {
-  /// 通常情報（例: クリーンな状態・保護中・検出件数・未設定）
+  /// 通常情報（例: クリーンな状態・保護中・検出件数）
   neutral,
+
+  /// 設定・操作の案内（例: 対象フォルダ未設定）
+  info,
 
   /// 処理成功（例: 削除・ゴミ箱移動完了）
   success,

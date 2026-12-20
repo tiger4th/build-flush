@@ -805,6 +805,7 @@ class CacheCleanerService {
         sizeBytes: 0,
         exists: false,
         statusMessage: l10n.statusProjectsFolderNotSet,
+        statusTone: CacheStatusTone.info,
       );
     }
 

@@ -487,6 +487,9 @@ class CacheItemCard extends StatelessWidget {
       case CacheStatusTone.neutral:
         color = isDark ? Colors.white60 : Colors.black54;
         icon = null;
+      case CacheStatusTone.info:
+        color = const Color(0xFF0A84FF);
+        icon = CupertinoIcons.info_circle_fill;
       case CacheStatusTone.success:
         color = const Color(0xFF30D158);
         icon = CupertinoIcons.checkmark_circle_fill;
