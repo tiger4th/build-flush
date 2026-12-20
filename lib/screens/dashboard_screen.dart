@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
 
 import '../models/cache_item.dart';
 import '../services/cache_cleaner_service.dart';
@@ -123,11 +124,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   /// Flutter プロジェクトのルートディレクトリを変更
   Future<void> _pickFlutterProjectsDirectory(int index) async {
-    final selectedDirectory = await FilePicker.getDirectoryPath(
+    final selectedUri = await FilePicker.pickDirectory(
       dialogTitle: 'Flutter プロジェクトが含まれる親フォルダを選択',
       initialDirectory: _items[index].targetPath,
     );
-    if (selectedDirectory == null || !mounted) return;
+    if (selectedUri == null || !mounted) return;
+    final selectedDirectory = p.normalize(selectedUri.toFilePath());
 
     final home = _service.homePath;
     final displayPath =
