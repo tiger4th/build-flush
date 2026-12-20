@@ -148,6 +148,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String get changeFolderButton => 'Change Folder';
 
   @override
+  String get manageFoldersButton => 'Folders';
+
+  @override
+  String get projectsFolderNotSetHint =>
+      'Not configured (add folders in Settings)';
+
+  @override
+  String projectsFolderMultipleHint(String firstPattern, int extraCount) {
+    String _temp0 = intl.Intl.pluralLogic(
+      extraCount,
+      locale: localeName,
+      other: '$extraCount more folders',
+      one: '1 more folder',
+    );
+    return '$firstPattern (+$_temp0)';
+  }
+
+  @override
   String get pickProjectsFolderTitle =>
       'Select parent folder containing Flutter projects';
 
@@ -416,7 +434,24 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get settingsProjectsRootTitle => 'Flutter Projects Root Folder';
+  String get settingsProjectsRootTitle => 'Flutter Project Folders';
+
+  @override
+  String get settingsProjectsRootSubtitle =>
+      'Add one or more parent folders containing Flutter projects (auto-detects common dev folders by default)';
+
+  @override
+  String get settingsAddFolderButton => 'Add Folder';
+
+  @override
+  String get settingsAutoDetectFoldersButton => 'Auto-detect';
+
+  @override
+  String get settingsProjectsRootEmpty =>
+      'No folders configured. Add a folder to scan project caches.';
+
+  @override
+  String get settingsRemoveFolderTooltip => 'Remove folder';
 
   @override
   String get settingsLanguageTitle => 'Language';
@@ -649,6 +684,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get statusSelectedFolderNotFound => 'Selected folder does not exist';
+
+  @override
+  String get statusProjectsFolderNotSet =>
+      'No project folders configured (add folders in Settings to scan)';
 
   @override
   String statusUnavailableCount(int count) {

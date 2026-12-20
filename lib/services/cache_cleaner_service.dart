@@ -190,24 +190,45 @@ class CacheCleanerService {
     return p.join(homePath, 'Library/Android/sdk');
   }
 
-  /// デフォルトの Flutter プロジェクト検索ルート（~/git があれば優先）
-  String get defaultProjectsRoot {
-    final gitDir = Directory(p.join(homePath, 'git'));
-    if (gitDir.existsSync()) {
-      return gitDir.path;
+  /// デフォルトで自動検出する定番の Flutter プロジェクト親フォルダ候補名
+  static const List<String> defaultProjectsRootCandidateNames = [
+    'Developer',
+    'Projects',
+    'StudioProjects',
+    'Development',
+    'git',
+    'repos',
+    'workspace',
+    'work',
+    'src',
+    'dev',
+  ];
+
+  /// デフォルトの Flutter プロジェクト検索ルート一覧（存在する定番フォルダをすべて検出。見つからなければ空リスト）
+  List<String> get defaultProjectsRoots {
+    final detected = <String>[];
+    final seen = <String>{};
+    for (final name in defaultProjectsRootCandidateNames) {
+      final dir = Directory(p.join(homePath, name));
+      if (dir.existsSync()) {
+        final normalized = p.normalize(dir.path);
+        if (seen.add(normalized)) {
+          detected.add(normalized);
+        }
+      }
     }
-    return homePath;
+    return List.unmodifiable(detected);
   }
 
   /// 初期のキャッシュ項目一覧を生成（推奨度順・全28項目）
   List<CacheItem> createInitialItems({
-    String? customProjectsRoot,
+    List<String>? customProjectsRoots,
     AppLocalizations? l10n,
   }) {
     return createInitialCacheItems(
       homePath: homePath,
       androidSdkPath: androidSdkPath,
-      projectsRoot: customProjectsRoot ?? defaultProjectsRoot,
+      projectsRoots: customProjectsRoots ?? defaultProjectsRoots,
       l10n: l10n,
     );
   }
@@ -280,13 +301,15 @@ class CacheCleanerService {
   }) async {
     final t = l10n ?? defaultFallbackL10n();
     final keep = keepLatestCount < 1 ? 1 : keepLatestCount;
+    final projectRootPaths = item.targetPaths.isNotEmpty
+        ? item.targetPaths
+        : (item.targetPath != null && item.targetPath!.isNotEmpty
+            ? [item.targetPath!]
+            : const <String>[]);
+
     if (item.type == CacheCategoryType.flutterBuildDirs) {
-      final targetPath = item.targetPath;
-      if (targetPath == null || targetPath.isEmpty) {
-        return const ScanResult(sizeBytes: 0, exists: false);
-      }
       return _scanFlutterProjectSubdirs(
-        targetPath,
+        projectRootPaths,
         relativeSubpaths: const ['build'],
         label: 'build/',
         l10n: t,
@@ -294,12 +317,8 @@ class CacheCleanerService {
     }
 
     if (item.type == CacheCategoryType.flutterDartToolBuild) {
-      final targetPath = item.targetPath;
-      if (targetPath == null || targetPath.isEmpty) {
-        return const ScanResult(sizeBytes: 0, exists: false);
-      }
       return _scanFlutterProjectSubdirs(
-        targetPath,
+        projectRootPaths,
         relativeSubpaths: const ['.dart_tool/build'],
         label: '.dart_tool/build/',
         l10n: t,
@@ -307,12 +326,8 @@ class CacheCleanerService {
     }
 
     if (item.type == CacheCategoryType.flutterAndroidGradleDirs) {
-      final targetPath = item.targetPath;
-      if (targetPath == null || targetPath.isEmpty) {
-        return const ScanResult(sizeBytes: 0, exists: false);
-      }
       return _scanFlutterProjectSubdirs(
-        targetPath,
+        projectRootPaths,
         relativeSubpaths: const ['android/.gradle'],
         label: 'android/.gradle/',
         l10n: t,
@@ -320,12 +335,8 @@ class CacheCleanerService {
     }
 
     if (item.type == CacheCategoryType.flutterPodsDirs) {
-      final targetPath = item.targetPath;
-      if (targetPath == null || targetPath.isEmpty) {
-        return const ScanResult(sizeBytes: 0, exists: false);
-      }
       return _scanFlutterProjectSubdirs(
-        targetPath,
+        projectRootPaths,
         relativeSubpaths: const ['ios/Pods', 'macos/Pods'],
         label: 'Pods/',
         l10n: t,
@@ -778,15 +789,28 @@ class CacheCleanerService {
     }
   }
 
-  /// Isolate 上で指定フォルダ配下の Flutter プロジェクトの対象サブディレクトリを探索しサイズ計測
+  /// Isolate 上で指定フォルダ一覧配下の Flutter プロジェクトの対象サブディレクトリを探索しサイズ計測
   Future<ScanResult> _scanFlutterProjectSubdirs(
-    String rootPath, {
+    List<String> rootPaths, {
     required List<String> relativeSubpaths,
     required String label,
     required AppLocalizations l10n,
   }) async {
-    final rootDir = Directory(rootPath);
-    if (!await rootDir.exists()) {
+    if (rootPaths.isEmpty) {
+      return ScanResult(
+        sizeBytes: 0,
+        exists: false,
+        statusMessage: l10n.statusProjectsFolderNotSet,
+      );
+    }
+
+    final existingRoots = <String>[];
+    for (final rootPath in rootPaths) {
+      if (await Directory(rootPath).exists()) {
+        existingRoots.add(rootPath);
+      }
+    }
+    if (existingRoots.isEmpty) {
       return ScanResult(
         sizeBytes: 0,
         exists: false,
@@ -794,13 +818,25 @@ class CacheCleanerService {
       );
     }
 
-    final projectRoots = await _discoverFlutterProjectRoots(rootPath);
+    final uniqueProjectRoots = <String>{};
+    for (final rootPath in existingRoots) {
+      final roots = await _discoverFlutterProjectRoots(rootPath);
+      for (final projectRoot in roots) {
+        uniqueProjectRoots.add(p.normalize(projectRoot));
+      }
+    }
+    final sortedProjectRoots = uniqueProjectRoots.toList()..sort();
+
+    final seenDirs = <String>{};
     final foundDirs = <String>[];
-    for (final projectRoot in projectRoots) {
+    for (final projectRoot in sortedProjectRoots) {
       for (final rel in relativeSubpaths) {
         final target = Directory(p.join(projectRoot, rel));
         if (await target.exists()) {
-          foundDirs.add(target.path);
+          final normalizedTarget = p.normalize(target.path);
+          if (seenDirs.add(normalizedTarget)) {
+            foundDirs.add(normalizedTarget);
+          }
         }
       }
     }

@@ -177,7 +177,8 @@ void main() {
     _writeSizedFile(p.join(iosPods, 'Manifest.lock'), 1024);
     _writeSizedFile(p.join(macosPods, 'Manifest.lock'), 1024);
 
-    final items = service.createInitialItems(customProjectsRoot: projectsRoot);
+    final items =
+        service.createInitialItems(customProjectsRoots: [projectsRoot]);
 
     final dtItem = items
         .firstWhere((e) => e.type == CacheCategoryType.flutterDartToolBuild);
@@ -556,7 +557,8 @@ void main() {
     _writeSizedFile(p.join(nestedFakeApp, 'pubspec.lock'), 64);
     _writeSizedFile(p.join(nestedFakeApp, 'build/nested.out'), 512);
 
-    final items = service.createInitialItems(customProjectsRoot: projectsRoot);
+    final items =
+        service.createInitialItems(customProjectsRoots: [projectsRoot]);
     final buildItem =
         items.firstWhere((e) => e.type == CacheCategoryType.flutterBuildDirs);
     final scan = await service.scanItem(buildItem);
@@ -579,7 +581,8 @@ void main() {
     _writeSizedFile(p.join(appDir, 'android/.gradle/cache.bin'), 256);
     _writeSizedFile(p.join(appDir, 'ios/Pods/Manifest.lock'), 256);
 
-    final items = service.createInitialItems(customProjectsRoot: projectsRoot);
+    final items =
+        service.createInitialItems(customProjectsRoots: [projectsRoot]);
     final projectItems = items.where(
       (e) =>
           e.type == CacheCategoryType.flutterBuildDirs ||
@@ -646,20 +649,20 @@ void main() {
 
     // 未作成時はデフォルト設定
     final initial = await settingsService.load();
-    expect(initial.projectsRootPath, isNull);
+    expect(initial.projectsRootPaths, isNull);
     expect(initial.keepLatestCount, 1);
     expect(initial.moveToTrash, isFalse);
 
     // 保存して再読み込み
     await settingsService.save(
       const AppSettings(
-        projectsRootPath: '/Users/example/projects',
+        projectsRootPaths: ['/Users/example/projects'],
         keepLatestCount: 3,
         moveToTrash: true,
       ),
     );
     final loaded = await settingsService.load();
-    expect(loaded.projectsRootPath, '/Users/example/projects');
+    expect(loaded.projectsRootPaths, ['/Users/example/projects']);
     expect(loaded.keepLatestCount, 3);
     expect(loaded.moveToTrash, isTrue);
 
@@ -1066,7 +1069,7 @@ void main() {
     final items = createInitialCacheItems(
       homePath: tempHome.path,
       androidSdkPath: fakeSdkPath,
-      projectsRoot: p.join(tempHome.path, 'git'),
+      projectsRoots: [p.join(tempHome.path, 'git')],
       l10n: en,
     );
     expect(items.length, 28);
@@ -1111,5 +1114,151 @@ void main() {
       l10n: en,
     );
     expect(trashMsg, contains('moved to Trash'));
+  });
+
+  test(
+      'defaultProjectsRoots auto-detects common dev folders and returns empty when none exist',
+      () {
+    // 定番フォルダが存在しない場合はホーム直下へフォールバックせず空リスト
+    expect(service.defaultProjectsRoots, isEmpty);
+
+    final devDir = Directory(p.join(tempHome.path, 'Developer'))..createSync();
+    final studioDir = Directory(p.join(tempHome.path, 'StudioProjects'))
+      ..createSync();
+    final gitDir = Directory(p.join(tempHome.path, 'git'))..createSync();
+    Directory(p.join(tempHome.path, 'random_folder')).createSync();
+
+    expect(
+      service.defaultProjectsRoots,
+      [devDir.path, studioDir.path, gitDir.path],
+    );
+  });
+
+  test(
+      'project-scoped scan aggregates multiple roots, deduplicates overlaps, and handles empty roots',
+      () async {
+    final rootA = p.join(tempHome.path, 'work');
+    final rootB = p.join(tempHome.path, 'personal');
+    final nestedRoot = p.join(rootA, 'nested');
+
+    final appA = p.join(rootA, 'app_a');
+    final appNested = p.join(nestedRoot, 'app_nested');
+    final appB = p.join(rootB, 'app_b');
+
+    for (final app in [appA, appNested, appB]) {
+      _writeSizedFile(p.join(app, 'pubspec.yaml'), 64);
+      _writeSizedFile(p.join(app, 'pubspec.lock'), 64);
+      _writeSizedFile(p.join(app, 'build/out.bin'), 256);
+    }
+
+    // 未設定（空リスト）の場合は未設定メッセージを返す
+    final emptyItems = service.createInitialItems(customProjectsRoots: const []);
+    final emptyBuildItem = emptyItems
+        .firstWhere((e) => e.type == CacheCategoryType.flutterBuildDirs);
+    expect(emptyBuildItem.targetPath, isNull);
+    expect(emptyBuildItem.targetPaths, isEmpty);
+    final emptyScan = await service.scanItem(emptyBuildItem);
+    expect(emptyScan.exists, isFalse);
+    expect(emptyScan.discoveredPaths, isEmpty);
+    expect(emptyScan.statusMessage, '対象フォルダが未設定です（設定から追加すると検出できます）');
+
+    // 複数ルート（包含関係あり）でも重複なく 1 回ずつ検出
+    final multiItems = service.createInitialItems(
+      customProjectsRoots: [rootA, nestedRoot, rootB],
+    );
+    final multiBuildItem = multiItems
+        .firstWhere((e) => e.type == CacheCategoryType.flutterBuildDirs);
+    expect(multiBuildItem.targetPaths, [rootA, nestedRoot, rootB]);
+    expect(multiBuildItem.commandOrPathHint, contains('（他 2 フォルダ）'));
+
+    final multiScan = await service.scanItem(multiBuildItem);
+    expect(multiScan.exists, isTrue);
+    expect(multiScan.discoveredPaths.length, 3);
+    expect(
+      multiScan.discoveredPaths,
+      containsAll([
+        p.join(appA, 'build'),
+        p.join(appNested, 'build'),
+        p.join(appB, 'build'),
+      ]),
+    );
+  });
+
+  test('flutter project discovery skips Flutter SDK and fvm directories',
+      () async {
+    final root = p.join(tempHome.path, 'Developer');
+    final realApp = p.join(root, 'real_app');
+    _writeSizedFile(p.join(realApp, 'pubspec.yaml'), 64);
+    _writeSizedFile(p.join(realApp, 'pubspec.lock'), 64);
+    _writeSizedFile(p.join(realApp, 'build/app.out'), 256);
+
+    // Flutter SDK 本体（bin/flutter を持つディレクトリ）配下の example
+    final flutterSdk = p.join(root, 'flutter');
+    _writeSizedFile(p.join(flutterSdk, 'bin/flutter'), 32);
+    final sdkExample = p.join(flutterSdk, 'examples/hello_world');
+    _writeSizedFile(p.join(sdkExample, 'pubspec.yaml'), 64);
+    _writeSizedFile(p.join(sdkExample, 'pubspec.lock'), 64);
+    _writeSizedFile(p.join(sdkExample, 'build/example.out'), 256);
+
+    // fvm 配下のキャッシュ済み SDK
+    final fvmExample = p.join(root, 'fvm/versions/stable/examples/demo');
+    _writeSizedFile(p.join(fvmExample, 'pubspec.yaml'), 64);
+    _writeSizedFile(p.join(fvmExample, 'pubspec.lock'), 64);
+    _writeSizedFile(p.join(fvmExample, 'build/fvm.out'), 256);
+
+    final items = service.createInitialItems(customProjectsRoots: [root]);
+    final buildItem =
+        items.firstWhere((e) => e.type == CacheCategoryType.flutterBuildDirs);
+    final scan = await service.scanItem(buildItem);
+
+    expect(scan.discoveredPaths, [p.join(realApp, 'build')]);
+    expect(
+      scan.discoveredPaths,
+      isNot(contains(p.join(sdkExample, 'build'))),
+    );
+    expect(
+      scan.discoveredPaths,
+      isNot(contains(p.join(fvmExample, 'build'))),
+    );
+  });
+
+  test(
+      'SettingsService persists multiple and empty projectsRootPaths and migrates legacy key',
+      () async {
+    final settingsFile = p.join(tempHome.path, 'prefs/roots_settings.json');
+    final settingsService = SettingsService(filePath: settingsFile);
+
+    // 複数フォルダ保存（重複・末尾スラッシュ正規化）
+    await settingsService.save(
+      const AppSettings(
+        projectsRootPaths: [
+          '/Users/example/work/',
+          '/Users/example/personal',
+          '/Users/example/work',
+        ],
+      ),
+    );
+    final loadedMulti = await settingsService.load();
+    expect(
+      loadedMulti.projectsRootPaths,
+      ['/Users/example/work', '/Users/example/personal'],
+    );
+
+    // 明示的な空リスト [] は null（自動検出）ではなく [] として保持
+    await settingsService.save(const AppSettings(projectsRootPaths: []));
+    final loadedEmpty = await settingsService.load();
+    expect(loadedEmpty.projectsRootPaths, isNotNull);
+    expect(loadedEmpty.projectsRootPaths, isEmpty);
+
+    // 旧キー projectsRootPath からの後方互換マイグレーション
+    File(settingsFile).writeAsStringSync(
+      jsonEncode({
+        'projectsRootPath': '/Users/example/legacy/',
+        'keepLatestCount': 2,
+      }),
+    );
+    final migrated = await settingsService.load();
+    expect(migrated.projectsRootPaths, ['/Users/example/legacy']);
+    expect(migrated.keepLatestCount, 2);
   });
 }

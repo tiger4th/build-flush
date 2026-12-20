@@ -81,6 +81,15 @@
   "emptyFilterResult": "No items match the current filters",
   "resetFilters": "Reset Filters",
   "changeFolderButton": "Change Folder",
+  "manageFoldersButton": "Folders",
+  "projectsFolderNotSetHint": "Not configured (add folders in Settings)",
+  "projectsFolderMultipleHint": "{firstPattern} (+{extraCount, plural, =1{1 more folder} other{{extraCount} more folders}})",
+  "@projectsFolderMultipleHint": {
+    "placeholders": {
+      "firstPattern": { "type": "String" },
+      "extraCount": { "type": "int" }
+    }
+  },
   "pickProjectsFolderTitle": "Select parent folder containing Flutter projects",
   "openInFinderTooltip": "Reveal in Finder",
   "breakdownLabel": "Details ({active}/{total})",
@@ -283,7 +292,12 @@
   "@settingsKeepLatestItem": {
     "placeholders": { "count": { "type": "int" } }
   },
-  "settingsProjectsRootTitle": "Flutter Projects Root Folder",
+  "settingsProjectsRootTitle": "Flutter Project Folders",
+  "settingsProjectsRootSubtitle": "Add one or more parent folders containing Flutter projects (auto-detects common dev folders by default)",
+  "settingsAddFolderButton": "Add Folder",
+  "settingsAutoDetectFoldersButton": "Auto-detect",
+  "settingsProjectsRootEmpty": "No folders configured. Add a folder to scan project caches.",
+  "settingsRemoveFolderTooltip": "Remove folder",
   "settingsLanguageTitle": "Language",
   "settingsLanguageSubtitle": "Choose the display language for BuildFlush",
   "settingsLanguageSystem": "System Default",
@@ -352,6 +366,7 @@
   "statusDirNotFound": "Directory not found",
   "statusClean": "Already clean",
   "statusSelectedFolderNotFound": "Selected folder does not exist",
+  "statusProjectsFolderNotSet": "No project folders configured (add folders in Settings to scan)",
   "statusUnavailableCount": "{count} unavailable simulator(s)",
   "@statusUnavailableCount": {
     "placeholders": { "count": { "type": "int" } }

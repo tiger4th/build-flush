@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
-import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
@@ -92,13 +92,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     // カスタムサービス注入時はテストのダミー文言を維持するため、標準サービス時のみ再ローカライズ
     if (widget.service == null) {
-      final projectsRoot =
-          _settings.projectsRootPath ?? _service.defaultProjectsRoot;
       _items = relocalizeCacheItems(
         _items,
         homePath: _service.homePath,
         androidSdkPath: _service.androidSdkPath,
-        projectsRoot: projectsRoot,
+        projectsRoots: _effectiveProjectsRoots,
         l10n: l10n,
       );
     }
@@ -111,14 +109,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
     super.dispose();
   }
 
+  List<String> get _effectiveProjectsRoots =>
+      _settings.projectsRootPaths ?? _service.defaultProjectsRoots;
+
   Future<void> _loadSettingsAndMaybeScan() async {
     final loaded = await widget.settingsService!.load();
     if (!mounted) return;
+    final l10n = resolveL10n(context);
     setState(() {
       _settings = loaded;
-      final savedRoot = loaded.projectsRootPath;
-      if (savedRoot != null && savedRoot.isNotEmpty) {
-        _applyProjectsRootToItems(savedRoot);
+      if (loaded.projectsRootPaths != null) {
+        _applyProjectsRootsToItems(loaded.projectsRootPaths!, l10n);
       }
     });
     if (loaded.localeCode != null) {
@@ -129,17 +130,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
-  List<int> _applyProjectsRootToItems(String rootPath) {
+  List<int> _applyProjectsRootsToItems(
+    List<String> rootPaths,
+    AppLocalizations l10n,
+  ) {
+    final normalizedRoots = List<String>.unmodifiable(rootPaths);
+    final primaryRoot =
+        normalizedRoots.isNotEmpty ? normalizedRoots.first : null;
     final affectedIndices = <int>[];
     for (int i = 0; i < _items.length; i++) {
       if (isProjectScopedCategory(_items[i].type)) {
         affectedIndices.add(i);
         _items[i] = _items[i].copyWith(
-          targetPath: rootPath,
+          targetPath: primaryRoot,
+          clearTargetPath: primaryRoot == null,
+          targetPaths: normalizedRoots,
           commandOrPathHint: projectScopedHint(
             _items[i].type,
-            rootPath,
+            normalizedRoots,
             homePath: _service.homePath,
+            l10n: l10n,
           ),
         );
       }
@@ -338,64 +348,44 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
-  /// Flutter プロジェクトのルートディレクトリを変更（プロジェクト系項目すべてに連動）
-  Future<void> _pickFlutterProjectsDirectory(int index) async {
-    final l10n = resolveL10n(context);
-    final selectedUri = await FilePicker.pickDirectory(
-      dialogTitle: l10n.pickProjectsFolderTitle,
-      initialDirectory: _items[index].targetPath,
-    );
-    if (selectedUri == null || !mounted) return;
-    final selectedDirectory = p.normalize(selectedUri.toFilePath());
-    _service.clearProjectRootsCache(selectedDirectory);
-
-    final updatedSettings =
-        _settings.copyWith(projectsRootPath: selectedDirectory);
-    late final List<int> affectedIndices;
-    setState(() {
-      _settings = updatedSettings;
-      affectedIndices = _applyProjectsRootToItems(selectedDirectory);
-    });
-    await _saveSettings(updatedSettings);
-
-    await _scanIndices(affectedIndices);
-  }
-
   /// 設定ダイアログを表示し、変更があれば保存・再スキャンする
   Future<void> _showSettingsDialog() async {
     final previousKeep = _settings.keepLatestCount;
-    final previousRoot = _settings.projectsRootPath;
+    final previousEffectiveRoots = List<String>.of(_effectiveProjectsRoots);
     final previousLocale = _settings.localeCode;
 
     final updated = await showDialog<AppSettings>(
       context: context,
       builder: (_) => SettingsDialog(
         initialSettings: _settings,
-        defaultProjectsRoot: _service.defaultProjectsRoot,
+        defaultProjectsRoots: _service.defaultProjectsRoots,
         homePath: _service.homePath,
       ),
     );
     if (updated == null || !mounted) return;
 
+    final nextEffectiveRoots =
+        updated.projectsRootPaths ?? _service.defaultProjectsRoots;
+    final rootChanged = !listEquals(nextEffectiveRoots, previousEffectiveRoots);
+    final l10n = resolveL10n(context);
+
     setState(() {
       _settings = updated;
-      if (updated.projectsRootPath != null &&
-          updated.projectsRootPath!.isNotEmpty) {
-        _applyProjectsRootToItems(updated.projectsRootPath!);
+      if (rootChanged) {
+        _applyProjectsRootsToItems(nextEffectiveRoots, l10n);
       }
     });
     await _saveSettings(updated);
 
     final localeChanged = updated.localeCode != previousLocale;
-    final rootChanged = updated.projectsRootPath != previousRoot;
     final keepChanged = updated.keepLatestCount != previousKeep;
 
     if (localeChanged) {
       widget.onLocaleCodeChanged?.call(updated.localeCode);
     }
 
-    if (rootChanged && updated.projectsRootPath != null) {
-      _service.clearProjectRootsCache(updated.projectsRootPath!);
+    if (rootChanged) {
+      _service.clearProjectRootsCache();
     }
 
     if (localeChanged && widget.autoScanOnInit) {
@@ -707,6 +697,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (!item.exists || item.type == CacheCategoryType.iosSimulatorRuntimes) {
       return false;
     }
+    if (isProjectScopedCategory(item.type) && item.targetPaths.length != 1) {
+      return false;
+    }
     if (item.targetPath != null && item.targetPath!.isNotEmpty) {
       return true;
     }
@@ -866,8 +859,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     item.copyWith(isSelected: selected);
                               });
                             },
-                            onPickProjectsDirectory: () =>
-                                _pickFlutterProjectsDirectory(index),
+                            onPickProjectsDirectory: _showSettingsDialog,
                             onOpenInFinder: () => _openInFinder(item),
                             onOpenPathInFinder: _openPathInFinder,
                             onToggleExpanded: () {

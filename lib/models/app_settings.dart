@@ -1,13 +1,16 @@
+import 'package:path/path.dart' as p;
+
 /// アプリ設定モデル（設定ファイルに永続化される）
 class AppSettings {
   const AppSettings({
-    this.projectsRootPath,
+    this.projectsRootPaths,
     this.keepLatestCount = 1,
     this.moveToTrash = false,
     this.localeCode,
   });
 
-  final String? projectsRootPath;
+  /// Flutter プロジェクト親フォルダ一覧（`null` = 自動検出モード、`[]` = 明示的に未設定）
+  final List<String>? projectsRootPaths;
   final int keepLatestCount;
   final bool moveToTrash;
 
@@ -25,18 +28,36 @@ class AppSettings {
     return value;
   }
 
+  /// 親フォルダ一覧を正規化・重複除去する（`null` はそのまま `null` を返す）
+  static List<String>? normalizeProjectsRootPaths(Iterable<String>? paths) {
+    if (paths == null) return null;
+    final seen = <String>{};
+    final result = <String>[];
+    for (final raw in paths) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) continue;
+      final normalized = p.normalize(trimmed);
+      if (seen.add(normalized)) {
+        result.add(normalized);
+      }
+    }
+    return List.unmodifiable(result);
+  }
+
   AppSettings copyWith({
-    String? projectsRootPath,
-    bool clearProjectsRootPath = false,
+    List<String>? projectsRootPaths,
+    bool clearProjectsRootPaths = false,
     int? keepLatestCount,
     bool? moveToTrash,
     String? localeCode,
     bool clearLocaleCode = false,
   }) {
     return AppSettings(
-      projectsRootPath: clearProjectsRootPath
+      projectsRootPaths: clearProjectsRootPaths
           ? null
-          : (projectsRootPath ?? this.projectsRootPath),
+          : normalizeProjectsRootPaths(
+              projectsRootPaths ?? this.projectsRootPaths,
+            ),
       keepLatestCount: clampKeepLatestCount(
         keepLatestCount ?? this.keepLatestCount,
       ),
@@ -48,10 +69,10 @@ class AppSettings {
   }
 
   Map<String, dynamic> toJson() {
+    final normalizedRoots = normalizeProjectsRootPaths(projectsRootPaths);
     final normalizedLocale = normalizeLocaleCode(localeCode);
     return {
-      if (projectsRootPath != null && projectsRootPath!.isNotEmpty)
-        'projectsRootPath': projectsRootPath,
+      'projectsRootPaths': ?normalizedRoots,
       'keepLatestCount': clampKeepLatestCount(keepLatestCount),
       'moveToTrash': moveToTrash,
       'localeCode': ?normalizedLocale,
@@ -59,13 +80,22 @@ class AppSettings {
   }
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
-    final rawRoot = json['projectsRootPath'];
+    final rawRoots = json['projectsRootPaths'];
+    final rawLegacyRoot = json['projectsRootPath'];
+    final List<String>? parsedRoots;
+    if (rawRoots is List) {
+      parsedRoots = normalizeProjectsRootPaths(rawRoots.whereType<String>());
+    } else if (rawLegacyRoot is String && rawLegacyRoot.trim().isNotEmpty) {
+      parsedRoots = normalizeProjectsRootPaths([rawLegacyRoot]);
+    } else {
+      parsedRoots = null;
+    }
+
     final rawKeep = json['keepLatestCount'];
     final rawTrash = json['moveToTrash'];
     final rawLocale = json['localeCode'];
     return AppSettings(
-      projectsRootPath:
-          rawRoot is String && rawRoot.isNotEmpty ? rawRoot : null,
+      projectsRootPaths: parsedRoots,
       keepLatestCount: rawKeep is int ? clampKeepLatestCount(rawKeep) : 1,
       moveToTrash: rawTrash is bool ? rawTrash : false,
       localeCode:

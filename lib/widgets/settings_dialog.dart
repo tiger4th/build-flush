@@ -12,13 +12,15 @@ class SettingsDialog extends StatefulWidget {
   const SettingsDialog({
     super.key,
     required this.initialSettings,
-    required this.defaultProjectsRoot,
+    required this.defaultProjectsRoots,
     required this.homePath,
+    this.onPickDirectory,
   });
 
   final AppSettings initialSettings;
-  final String defaultProjectsRoot;
+  final List<String> defaultProjectsRoots;
   final String homePath;
+  final Future<String?> Function()? onPickDirectory;
 
   @override
   State<SettingsDialog> createState() => _SettingsDialogState();
@@ -27,8 +29,34 @@ class SettingsDialog extends StatefulWidget {
 class _SettingsDialogState extends State<SettingsDialog> {
   late bool _moveToTrash = widget.initialSettings.moveToTrash;
   late int _keepLatestCount = widget.initialSettings.keepLatestCount;
-  late String? _projectsRootPath = widget.initialSettings.projectsRootPath;
+  late bool _isAutoDetected = widget.initialSettings.projectsRootPaths == null;
+  late List<String> _projectsRootPaths = List<String>.of(
+    widget.initialSettings.projectsRootPaths ?? widget.defaultProjectsRoots,
+  );
   late String? _localeCode = widget.initialSettings.localeCode;
+
+  Future<void> _addProjectsRoot(String title) async {
+    String? pickedPath;
+    if (widget.onPickDirectory != null) {
+      pickedPath = await widget.onPickDirectory!();
+    } else {
+      final uri = await FilePicker.pickDirectory(
+        dialogTitle: title,
+        initialDirectory: _projectsRootPaths.isNotEmpty
+            ? _projectsRootPaths.first
+            : widget.homePath,
+      );
+      pickedPath = uri?.toFilePath();
+    }
+    if (pickedPath == null || pickedPath.trim().isEmpty || !mounted) return;
+    final normalized = p.normalize(pickedPath.trim());
+    setState(() {
+      _isAutoDetected = false;
+      if (!_projectsRootPaths.contains(normalized)) {
+        _projectsRootPaths.add(normalized);
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -38,10 +66,6 @@ class _SettingsDialogState extends State<SettingsDialog> {
     final borderColor = isDark
         ? Colors.white.withValues(alpha: 0.12)
         : Colors.black.withValues(alpha: 0.1);
-    final currentRootDisplay = shortenHomePath(
-      _projectsRootPath ?? widget.defaultProjectsRoot,
-      homePath: widget.homePath,
-    );
 
     return Dialog(
       backgroundColor: dialogBg,
@@ -206,44 +230,140 @@ class _SettingsDialogState extends State<SettingsDialog> {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
-                const SizedBox(height: 6),
-                Row(
+                const SizedBox(height: 2),
+                Text(
+                  l10n.settingsProjectsRootSubtitle,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: isDark ? Colors.white60 : Colors.black54,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
                   children: [
-                    Expanded(
-                      child: Text(
-                        currentRootDisplay,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontFamily: 'Menlo',
-                          color: isDark ? Colors.white70 : Colors.black87,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
                     OutlinedButton.icon(
-                      onPressed: () async {
-                        final uri = await FilePicker.pickDirectory(
-                          dialogTitle: l10n.pickProjectsFolderTitle,
-                          initialDirectory:
-                              _projectsRootPath ?? widget.defaultProjectsRoot,
-                        );
-                        if (uri == null || !mounted) return;
-                        setState(() {
-                          _projectsRootPath = p.normalize(uri.toFilePath());
-                        });
-                      },
+                      onPressed: () =>
+                          _addProjectsRoot(l10n.pickProjectsFolderTitle),
                       icon: const Icon(
-                        CupertinoIcons.folder_open,
+                        CupertinoIcons.folder_badge_plus,
                         size: 14,
                       ),
                       label: Text(
-                        l10n.changeButton,
+                        l10n.settingsAddFolderButton,
+                        style: const TextStyle(fontSize: 12.5),
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        setState(() {
+                          _isAutoDetected = true;
+                          _projectsRootPaths = List<String>.of(
+                            widget.defaultProjectsRoots,
+                          );
+                        });
+                      },
+                      icon: const Icon(
+                        CupertinoIcons.sparkles,
+                        size: 14,
+                      ),
+                      label: Text(
+                        l10n.settingsAutoDetectFoldersButton,
                         style: const TextStyle(fontSize: 12.5),
                       ),
                     ),
                   ],
                 ),
+                const SizedBox(height: 10),
+                if (_projectsRootPaths.isEmpty)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? Colors.white.withValues(alpha: 0.04)
+                          : Colors.black.withValues(alpha: 0.03),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: borderColor),
+                    ),
+                    child: Text(
+                      l10n.settingsProjectsRootEmpty,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark ? Colors.white60 : Colors.black54,
+                      ),
+                    ),
+                  )
+                else
+                  Container(
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? Colors.white.withValues(alpha: 0.04)
+                          : Colors.black.withValues(alpha: 0.03),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: borderColor),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (int i = 0; i < _projectsRootPaths.length; i++) ...[
+                          if (i > 0) Divider(height: 1, color: borderColor),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  CupertinoIcons.folder,
+                                  size: 13,
+                                  color:
+                                      isDark ? Colors.white54 : Colors.black54,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    shortenHomePath(
+                                      _projectsRootPaths[i],
+                                      homePath: widget.homePath,
+                                    ),
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontFamily: 'Menlo',
+                                      color: isDark
+                                          ? Colors.white70
+                                          : Colors.black87,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: l10n.settingsRemoveFolderTooltip,
+                                  visualDensity: VisualDensity.compact,
+                                  icon: Icon(
+                                    CupertinoIcons.xmark_circle_fill,
+                                    size: 16,
+                                    color: isDark
+                                        ? Colors.white38
+                                        : Colors.black38,
+                                  ),
+                                  onPressed: () {
+                                    setState(() {
+                                      _isAutoDetected = false;
+                                      _projectsRootPaths.removeAt(i);
+                                    });
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
                 const SizedBox(height: 22),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.end,
@@ -259,8 +379,9 @@ class _SettingsDialogState extends State<SettingsDialog> {
                           widget.initialSettings.copyWith(
                             moveToTrash: _moveToTrash,
                             keepLatestCount: _keepLatestCount,
-                            projectsRootPath: _projectsRootPath,
-                            clearProjectsRootPath: _projectsRootPath == null,
+                            projectsRootPaths:
+                                _isAutoDetected ? null : _projectsRootPaths,
+                            clearProjectsRootPaths: _isAutoDetected,
                             localeCode: _localeCode,
                             clearLocaleCode: _localeCode == null,
                           ),

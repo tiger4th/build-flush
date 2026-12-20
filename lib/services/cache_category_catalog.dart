@@ -24,22 +24,34 @@ bool isProjectScopedCategory(CacheCategoryType type) {
 /// プロジェクト系カテゴリのパスヒント文字列を生成
 String projectScopedHint(
   CacheCategoryType type,
-  String rootPath, {
+  List<String> rootPaths, {
   required String homePath,
+  AppLocalizations? l10n,
 }) {
-  final shortened = shortenHomePath(rootPath, homePath: homePath);
+  final t = l10n ?? defaultFallbackL10n();
+  if (rootPaths.isEmpty) {
+    return t.projectsFolderNotSetHint;
+  }
+
+  final shortenedFirst = shortenHomePath(rootPaths.first, homePath: homePath);
+  final String firstPattern;
   switch (type) {
     case CacheCategoryType.flutterBuildDirs:
-      return p.join(shortened, '**/build');
+      firstPattern = p.join(shortenedFirst, '**/build');
     case CacheCategoryType.flutterDartToolBuild:
-      return p.join(shortened, '**/.dart_tool/build');
+      firstPattern = p.join(shortenedFirst, '**/.dart_tool/build');
     case CacheCategoryType.flutterAndroidGradleDirs:
-      return p.join(shortened, '**/android/.gradle');
+      firstPattern = p.join(shortenedFirst, '**/android/.gradle');
     case CacheCategoryType.flutterPodsDirs:
-      return p.join(shortened, '**/{ios,macos}/Pods');
+      firstPattern = p.join(shortenedFirst, '**/{ios,macos}/Pods');
     default:
-      return shortened;
+      firstPattern = shortenedFirst;
   }
+
+  if (rootPaths.length == 1) {
+    return firstPattern;
+  }
+  return t.projectsFolderMultipleHint(firstPattern, rootPaths.length - 1);
 }
 
 /// CLI コマンド経由での直接削除を伴うカテゴリかどうか
@@ -74,10 +86,13 @@ Set<CacheCategoryType> relatedCategoriesToRescan(CacheCategoryType type) {
 List<CacheItem> createInitialCacheItems({
   required String homePath,
   required String androidSdkPath,
-  required String projectsRoot,
+  required List<String> projectsRoots,
   AppLocalizations? l10n,
 }) {
   final t = l10n ?? defaultFallbackL10n();
+  final normalizedProjectRoots = List<String>.unmodifiable(projectsRoots);
+  final primaryProjectRoot =
+      normalizedProjectRoots.isNotEmpty ? normalizedProjectRoots.first : null;
   return [
     // 🟢 推奨・再生成なし
     CacheItem(
@@ -198,11 +213,14 @@ List<CacheItem> createInitialCacheItems({
       type: CacheCategoryType.flutterDartToolBuild,
       title: t.catFlutterDartToolBuildTitle,
       subtitle: t.catFlutterDartToolBuildSubtitle,
-      commandOrPathHint: p.join(
-        shortenHomePath(projectsRoot, homePath: homePath),
-        '**/.dart_tool/build',
+      commandOrPathHint: projectScopedHint(
+        CacheCategoryType.flutterDartToolBuild,
+        normalizedProjectRoots,
+        homePath: homePath,
+        l10n: t,
       ),
-      targetPath: projectsRoot,
+      targetPath: primaryProjectRoot,
+      targetPaths: normalizedProjectRoots,
       icon: CupertinoIcons.wrench,
       impactLevel: CleanupImpactLevel.rebuildNeeded,
     ),
@@ -210,11 +228,14 @@ List<CacheItem> createInitialCacheItems({
       type: CacheCategoryType.flutterAndroidGradleDirs,
       title: t.catFlutterAndroidGradleDirsTitle,
       subtitle: t.catFlutterAndroidGradleDirsSubtitle,
-      commandOrPathHint: p.join(
-        shortenHomePath(projectsRoot, homePath: homePath),
-        '**/android/.gradle',
+      commandOrPathHint: projectScopedHint(
+        CacheCategoryType.flutterAndroidGradleDirs,
+        normalizedProjectRoots,
+        homePath: homePath,
+        l10n: t,
       ),
-      targetPath: projectsRoot,
+      targetPath: primaryProjectRoot,
+      targetPaths: normalizedProjectRoots,
       icon: CupertinoIcons.gear_alt,
       impactLevel: CleanupImpactLevel.rebuildNeeded,
     ),
@@ -281,11 +302,14 @@ List<CacheItem> createInitialCacheItems({
       type: CacheCategoryType.flutterBuildDirs,
       title: t.catFlutterBuildDirsTitle,
       subtitle: t.catFlutterBuildDirsSubtitle,
-      commandOrPathHint: p.join(
-        shortenHomePath(projectsRoot, homePath: homePath),
-        '**/build',
+      commandOrPathHint: projectScopedHint(
+        CacheCategoryType.flutterBuildDirs,
+        normalizedProjectRoots,
+        homePath: homePath,
+        l10n: t,
       ),
-      targetPath: projectsRoot,
+      targetPath: primaryProjectRoot,
+      targetPaths: normalizedProjectRoots,
       icon: CupertinoIcons.folder_fill_badge_minus,
       impactLevel: CleanupImpactLevel.caution,
     ),
@@ -293,11 +317,14 @@ List<CacheItem> createInitialCacheItems({
       type: CacheCategoryType.flutterPodsDirs,
       title: t.catFlutterPodsDirsTitle,
       subtitle: t.catFlutterPodsDirsSubtitle,
-      commandOrPathHint: p.join(
-        shortenHomePath(projectsRoot, homePath: homePath),
-        '**/{ios,macos}/Pods',
+      commandOrPathHint: projectScopedHint(
+        CacheCategoryType.flutterPodsDirs,
+        normalizedProjectRoots,
+        homePath: homePath,
+        l10n: t,
       ),
-      targetPath: projectsRoot,
+      targetPath: primaryProjectRoot,
+      targetPaths: normalizedProjectRoots,
       icon: CupertinoIcons.cube_box,
       impactLevel: CleanupImpactLevel.caution,
     ),
@@ -375,19 +402,19 @@ List<CacheItem> createInitialCacheItems({
   ];
 }
 
-/// 既存項目の状態（サイズ・選択・除外パス等）を保ったまま `title` / `subtitle` のみロケール更新する
+/// 既存項目の状態（サイズ・選択・除外パス等）を保ったまま `title` / `subtitle`（およびプロジェクト系のヒント）をロケール更新する
 List<CacheItem> relocalizeCacheItems(
   List<CacheItem> items, {
   required String homePath,
   required String androidSdkPath,
-  required String projectsRoot,
+  required List<String> projectsRoots,
   required AppLocalizations l10n,
 }) {
   final localizedByType = <CacheCategoryType, CacheItem>{
     for (final template in createInitialCacheItems(
       homePath: homePath,
       androidSdkPath: androidSdkPath,
-      projectsRoot: projectsRoot,
+      projectsRoots: projectsRoots,
       l10n: l10n,
     ))
       template.type: template,
@@ -399,6 +426,9 @@ List<CacheItem> relocalizeCacheItems(
     return item.copyWith(
       title: localized.title,
       subtitle: localized.subtitle,
+      commandOrPathHint: isProjectScopedCategory(item.type)
+          ? localized.commandOrPathHint
+          : null,
     );
   }).toList();
 }

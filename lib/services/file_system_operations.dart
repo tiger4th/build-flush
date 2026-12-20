@@ -153,6 +153,7 @@ List<String> findFlutterProjectRootsInIsolate(String rootPath) {
     'Library',
     'Applications',
     '.Trash',
+    'fvm',
   };
 
   void walk(Directory current, int depth) {
@@ -167,6 +168,7 @@ List<String> findFlutterProjectRootsInIsolate(String rootPath) {
 
     bool hasPubspec = false;
     bool hasFlutterOrDartMarker = false;
+    bool hasBinDir = false;
     final subDirs = <Directory>[];
 
     for (final child in children) {
@@ -180,10 +182,20 @@ List<String> findFlutterProjectRootsInIsolate(String rootPath) {
       } else if (child is Directory) {
         if (base == '.dart_tool') {
           hasFlutterOrDartMarker = true;
-        } else if (!base.startsWith('.') && !ignoredDirNames.contains(base)) {
-          subDirs.add(child);
+        } else {
+          if (base == 'bin') {
+            hasBinDir = true;
+          }
+          if (!base.startsWith('.') && !ignoredDirNames.contains(base)) {
+            subDirs.add(child);
+          }
         }
       }
+    }
+
+    // Flutter SDK 本体（bin/flutter を持つディレクトリ）配下の examples/packages 誤検出を防止
+    if (hasBinDir && File(p.join(current.path, 'bin', 'flutter')).existsSync()) {
+      return;
     }
 
     if (hasPubspec && hasFlutterOrDartMarker) {

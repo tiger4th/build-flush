@@ -165,7 +165,7 @@ class CacheItemCard extends StatelessWidget {
                                   size: 13,
                                 ),
                                 label: Text(
-                                  l10n.changeFolderButton,
+                                  l10n.manageFoldersButton,
                                   style: const TextStyle(fontSize: 11.5),
                                 ),
                                 style: OutlinedButton.styleFrom(
@@ -196,16 +196,40 @@ class CacheItemCard extends StatelessWidget {
                             ),
                             const SizedBox(width: 5),
                             Flexible(
-                              child: Text(
-                                item.commandOrPathHint,
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontFamily: 'Menlo',
-                                  color:
-                                      isDark ? Colors.white38 : Colors.black45,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
+                              child: isProjectScopedCategory(item.type) &&
+                                      item.targetPaths.length > 1
+                                  ? Tooltip(
+                                      message: item.targetPaths
+                                          .map(
+                                            (path) => shortenHomePath(
+                                              path,
+                                              homePath: homePath,
+                                            ),
+                                          )
+                                          .join('\n'),
+                                      child: Text(
+                                        item.commandOrPathHint,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontFamily: 'Menlo',
+                                          color: isDark
+                                              ? Colors.white38
+                                              : Colors.black45,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    )
+                                  : Text(
+                                      item.commandOrPathHint,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontFamily: 'Menlo',
+                                        color: isDark
+                                            ? Colors.white38
+                                            : Colors.black45,
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                             ),
                             if (canOpenInFinder) ...[
                               const SizedBox(width: 6),

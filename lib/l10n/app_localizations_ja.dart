@@ -148,6 +148,17 @@ class AppLocalizationsJa extends AppLocalizations {
   String get changeFolderButton => '対象フォルダ変更';
 
   @override
+  String get manageFoldersButton => 'フォルダ設定';
+
+  @override
+  String get projectsFolderNotSetHint => '未設定（設定からフォルダを追加）';
+
+  @override
+  String projectsFolderMultipleHint(String firstPattern, int extraCount) {
+    return '$firstPattern（他 $extraCount フォルダ）';
+  }
+
+  @override
   String get pickProjectsFolderTitle => 'Flutter プロジェクトが含まれる親フォルダを選択';
 
   @override
@@ -411,6 +422,23 @@ class AppLocalizationsJa extends AppLocalizations {
   String get settingsProjectsRootTitle => 'Flutter プロジェクト親フォルダ';
 
   @override
+  String get settingsProjectsRootSubtitle =>
+      'Flutter プロジェクトが含まれる親フォルダを複数登録できます（初期状態では定番フォルダを自動検出）';
+
+  @override
+  String get settingsAddFolderButton => 'フォルダを追加';
+
+  @override
+  String get settingsAutoDetectFoldersButton => '自動検出';
+
+  @override
+  String get settingsProjectsRootEmpty =>
+      '対象フォルダが未設定です。プロジェクト内キャッシュを検出するにはフォルダを追加してください。';
+
+  @override
+  String get settingsRemoveFolderTooltip => 'このフォルダを削除';
+
+  @override
   String get settingsLanguageTitle => '言語';
 
   @override
@@ -630,6 +658,9 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get statusSelectedFolderNotFound => '指定フォルダが存在しません';
+
+  @override
+  String get statusProjectsFolderNotSet => '対象フォルダが未設定です（設定から追加すると検出できます）';
 
   @override
   String statusUnavailableCount(int count) {

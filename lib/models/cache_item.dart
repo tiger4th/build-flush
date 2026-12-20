@@ -187,6 +187,7 @@ class CacheItem {
     required this.icon,
     required this.impactLevel,
     this.targetPath,
+    this.targetPaths = const [],
     this.discoveredPaths = const [],
     this.discoveredPathLabels = const {},
     this.discoveredPathSizes = const {},
@@ -208,6 +209,7 @@ class CacheItem {
   final IconData icon;
   final CleanupImpactLevel impactLevel;
   final String? targetPath;
+  final List<String> targetPaths;
   final List<String> discoveredPaths;
   final Map<String, String> discoveredPathLabels;
   final Map<String, int> discoveredPathSizes;
@@ -256,6 +258,8 @@ class CacheItem {
     String? commandOrPathHint,
     CleanupImpactLevel? impactLevel,
     String? targetPath,
+    bool clearTargetPath = false,
+    List<String>? targetPaths,
     List<String>? discoveredPaths,
     Map<String, String>? discoveredPathLabels,
     Map<String, int>? discoveredPathSizes,
@@ -278,7 +282,8 @@ class CacheItem {
       commandOrPathHint: commandOrPathHint ?? this.commandOrPathHint,
       icon: icon,
       impactLevel: impactLevel ?? this.impactLevel,
-      targetPath: targetPath ?? this.targetPath,
+      targetPath: clearTargetPath ? null : (targetPath ?? this.targetPath),
+      targetPaths: targetPaths ?? this.targetPaths,
       discoveredPaths: discoveredPaths ?? this.discoveredPaths,
       discoveredPathLabels: discoveredPathLabels ?? this.discoveredPathLabels,
       discoveredPathSizes: discoveredPathSizes ?? this.discoveredPathSizes,

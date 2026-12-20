@@ -7,6 +7,7 @@ import 'package:build_flush/models/cache_item.dart';
 import 'package:build_flush/screens/dashboard_screen.dart';
 import 'package:build_flush/services/cache_cleaner_service.dart';
 import 'package:build_flush/services/settings_service.dart';
+import 'package:build_flush/widgets/settings_dialog.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -36,7 +37,7 @@ class _FakeCacheCleanerService extends CacheCleanerService {
 
   @override
   List<CacheItem> createInitialItems({
-    String? customProjectsRoot,
+    List<String>? customProjectsRoots,
     AppLocalizations? l10n,
   }) {
     return const [
@@ -842,6 +843,110 @@ void main() {
     expect(find.text('Select Recommended'), findsOneWidget);
     expect(find.text('iOS DeviceSupport (Old Symbol Data)'), findsOneWidget);
   });
+
+  testWidgets(
+      'SettingsDialog supports adding, removing, clearing, and auto-detecting project folders',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    const home = '/Users/tester';
+    const defaultRoots = ['$home/Developer', '$home/git'];
+    final pickedQueue = <String>['$home/work', '$home/StudioProjects'];
+    AppSettings? savedSettings;
+
+    Future<void> openDialog({
+      required AppSettings initial,
+      Future<String?> Function()? onPickDirectory,
+    }) async {
+      savedSettings = null;
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('ja'),
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () async {
+                  savedSettings = await showDialog<AppSettings>(
+                    context: context,
+                    builder: (_) => SettingsDialog(
+                      initialSettings: initial,
+                      defaultProjectsRoots: defaultRoots,
+                      homePath: home,
+                      onPickDirectory: onPickDirectory,
+                    ),
+                  );
+                },
+                child: const Text('OPEN'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('OPEN'));
+      await tester.pumpAndSettle();
+    }
+
+    // 1. 自動検出モードからフォルダを 2 件追加し、1 件削除して保存
+    await openDialog(
+      initial: const AppSettings(),
+      onPickDirectory: () async => pickedQueue.removeAt(0),
+    );
+    expect(find.text('~/Developer'), findsOneWidget);
+    expect(find.text('~/git'), findsOneWidget);
+
+    await tester.tap(find.text('フォルダを追加'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('フォルダを追加'));
+    await tester.pumpAndSettle();
+    expect(find.text('~/work'), findsOneWidget);
+    expect(find.text('~/StudioProjects'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('このフォルダを削除').first);
+    await tester.pumpAndSettle();
+    expect(find.text('~/Developer'), findsNothing);
+
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(
+      savedSettings?.projectsRootPaths,
+      ['$home/git', '$home/work', '$home/StudioProjects'],
+    );
+
+    // 2. 全削除すると明示的な空リスト [] を保存する
+    await openDialog(
+      initial: const AppSettings(projectsRootPaths: ['$home/only']),
+    );
+    expect(find.text('~/only'), findsOneWidget);
+    await tester.tap(find.byTooltip('このフォルダを削除'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('対象フォルダが未設定です。プロジェクト内キャッシュを検出するにはフォルダを追加してください。'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(savedSettings?.projectsRootPaths, isNotNull);
+    expect(savedSettings?.projectsRootPaths, isEmpty);
+
+    // 3. 「自動検出」ボタンを押して保存すると null（自動検出モード）に戻る
+    await openDialog(
+      initial: const AppSettings(projectsRootPaths: []),
+    );
+    await tester.tap(find.text('自動検出'));
+    await tester.pumpAndSettle();
+    expect(find.text('~/Developer'), findsOneWidget);
+    expect(find.text('~/git'), findsOneWidget);
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(savedSettings?.projectsRootPaths, isNull);
+  });
 }
 
 class _InMemorySettingsService extends SettingsService {
@@ -863,7 +968,7 @@ class _SingleProjectFakeService extends _FakeCacheCleanerService {
 
   @override
   List<CacheItem> createInitialItems({
-    String? customProjectsRoot,
+    List<String>? customProjectsRoots,
     AppLocalizations? l10n,
   }) {
     return const [
@@ -891,7 +996,7 @@ class _ConcurrencyTrackingFakeService extends _FakeCacheCleanerService {
 
   @override
   List<CacheItem> createInitialItems({
-    String? customProjectsRoot,
+    List<String>? customProjectsRoots,
     AppLocalizations? l10n,
   }) {
     final allTypes = CacheCategoryType.values.take(itemCount).toList();
@@ -933,7 +1038,7 @@ class _PubCacheFakeCacheCleanerService extends _FakeCacheCleanerService {
 
   @override
   List<CacheItem> createInitialItems({
-    String? customProjectsRoot,
+    List<String>? customProjectsRoots,
     AppLocalizations? l10n,
   }) {
     return const [
@@ -955,7 +1060,7 @@ class _RuntimeFakeCacheCleanerService extends _FakeCacheCleanerService {
 
   @override
   List<CacheItem> createInitialItems({
-    String? customProjectsRoot,
+    List<String>? customProjectsRoots,
     AppLocalizations? l10n,
   }) {
     return const [

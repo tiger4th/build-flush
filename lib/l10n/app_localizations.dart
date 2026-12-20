@@ -321,6 +321,24 @@ abstract class AppLocalizations {
   /// **'Change Folder'**
   String get changeFolderButton;
 
+  /// No description provided for @manageFoldersButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Folders'**
+  String get manageFoldersButton;
+
+  /// No description provided for @projectsFolderNotSetHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Not configured (add folders in Settings)'**
+  String get projectsFolderNotSetHint;
+
+  /// No description provided for @projectsFolderMultipleHint.
+  ///
+  /// In en, this message translates to:
+  /// **'{firstPattern} (+{extraCount, plural, =1{1 more folder} other{{extraCount} more folders}})'**
+  String projectsFolderMultipleHint(String firstPattern, int extraCount);
+
   /// No description provided for @pickProjectsFolderTitle.
   ///
   /// In en, this message translates to:
@@ -719,8 +737,38 @@ abstract class AppLocalizations {
   /// No description provided for @settingsProjectsRootTitle.
   ///
   /// In en, this message translates to:
-  /// **'Flutter Projects Root Folder'**
+  /// **'Flutter Project Folders'**
   String get settingsProjectsRootTitle;
+
+  /// No description provided for @settingsProjectsRootSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Add one or more parent folders containing Flutter projects (auto-detects common dev folders by default)'**
+  String get settingsProjectsRootSubtitle;
+
+  /// No description provided for @settingsAddFolderButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Add Folder'**
+  String get settingsAddFolderButton;
+
+  /// No description provided for @settingsAutoDetectFoldersButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-detect'**
+  String get settingsAutoDetectFoldersButton;
+
+  /// No description provided for @settingsProjectsRootEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No folders configured. Add a folder to scan project caches.'**
+  String get settingsProjectsRootEmpty;
+
+  /// No description provided for @settingsRemoveFolderTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove folder'**
+  String get settingsRemoveFolderTooltip;
 
   /// No description provided for @settingsLanguageTitle.
   ///
@@ -1117,6 +1165,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Selected folder does not exist'**
   String get statusSelectedFolderNotFound;
+
+  /// No description provided for @statusProjectsFolderNotSet.
+  ///
+  /// In en, this message translates to:
+  /// **'No project folders configured (add folders in Settings to scan)'**
+  String get statusProjectsFolderNotSet;
 
   /// No description provided for @statusUnavailableCount.
   ///
