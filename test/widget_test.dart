@@ -404,6 +404,114 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('Limits concurrent scans to at most 5 workers',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final service = _ConcurrencyTrackingFakeService(itemCount: 12);
+
+    await tester.pumpWidget(
+      MaterialApp(home: DashboardScreen(service: service)),
+    );
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+
+    expect(service.totalScans, 12);
+    expect(service.maxConcurrent, greaterThan(1));
+    expect(service.maxConcurrent, lessThanOrEqualTo(5));
+  });
+
+  testWidgets('Dashboard does not overflow at minimum window size 820x600',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(820, 600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    const gb = 1024 * 1024 * 1024;
+    late _FakeCacheCleanerService service;
+    service = _FakeCacheCleanerService(
+      scanResults: {
+        CacheCategoryType.iosUnavailableSimulators: const ScanResult(
+          sizeBytes: 2 * gb,
+          exists: true,
+        ),
+        CacheCategoryType.iosSimulators: const ScanResult(
+          sizeBytes: 5 * gb,
+          exists: true,
+        ),
+        CacheCategoryType.homebrewCache: const ScanResult(
+          sizeBytes: 1 * gb,
+          exists: true,
+        ),
+      },
+      onClean: (item) async {
+        service.scanResults[item.type] =
+            const ScanResult(sizeBytes: 0, exists: true);
+        return '削除完了';
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(home: DashboardScreen(service: service)),
+    );
+    await tester.pumpAndSettle();
+
+    // ステータスバナーと「選択中」凡例を同時に表示したフル状態で溢れないことを確認
+    await tester.tap(find.text('削除').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('削除する'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('推奨項目のみ選択'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('クリーンアップが完了しました'), findsOneWidget);
+    expect(find.textContaining('選択中:'), findsOneWidget);
+  });
+}
+
+class _ConcurrencyTrackingFakeService extends _FakeCacheCleanerService {
+  _ConcurrencyTrackingFakeService({required this.itemCount})
+      : super(scanResults: const {});
+
+  final int itemCount;
+  int currentConcurrent = 0;
+  int maxConcurrent = 0;
+  int totalScans = 0;
+
+  @override
+  List<CacheItem> createInitialItems({String? customProjectsRoot}) {
+    final allTypes = CacheCategoryType.values.take(itemCount).toList();
+    return [
+      for (int i = 0; i < allTypes.length; i++)
+        CacheItem(
+          type: allTypes[i],
+          title: 'テスト項目 ${i + 1}',
+          subtitle: '同時実行数計測用',
+          commandOrPathHint: '/tmp/test_$i',
+          icon: CupertinoIcons.doc,
+          impactLevel: CleanupImpactLevel.recommended,
+        ),
+    ];
+  }
+
+  @override
+  Future<ScanResult> scanItem(CacheItem item) async {
+    totalScans++;
+    currentConcurrent++;
+    if (currentConcurrent > maxConcurrent) {
+      maxConcurrent = currentConcurrent;
+    }
+    try {
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+      return const ScanResult(sizeBytes: 1024 * 1024, exists: true);
+    } finally {
+      currentConcurrent--;
+    }
+  }
 }
 
 class _PubCacheFakeCacheCleanerService extends _FakeCacheCleanerService {

@@ -539,4 +539,99 @@ void main() {
     // 過剰な重複値は対象サイズでクランプされる
     expect(calculateDeduplicatedBytes([excessOverlap, allSims]), 5 * gb);
   });
+
+  test('flutter project discovery skips recursing inside build directories',
+      () async {
+    final projectsRoot = p.join(tempHome.path, 'git');
+    final appDir = p.join(projectsRoot, 'main_app');
+    final nestedFakeApp = p.join(appDir, 'build/nested_fake_project');
+    _writeSizedFile(p.join(appDir, 'pubspec.yaml'), 64);
+    _writeSizedFile(p.join(appDir, 'pubspec.lock'), 64);
+    _writeSizedFile(p.join(appDir, 'build/app.out'), 512);
+    _writeSizedFile(p.join(nestedFakeApp, 'pubspec.yaml'), 64);
+    _writeSizedFile(p.join(nestedFakeApp, 'pubspec.lock'), 64);
+    _writeSizedFile(p.join(nestedFakeApp, 'build/nested.out'), 512);
+
+    final items = service.createInitialItems(customProjectsRoot: projectsRoot);
+    final buildItem =
+        items.firstWhere((e) => e.type == CacheCategoryType.flutterBuildDirs);
+    final scan = await service.scanItem(buildItem);
+
+    expect(scan.discoveredPaths, [p.join(appDir, 'build')]);
+    expect(
+      scan.discoveredPaths,
+      isNot(contains(p.join(nestedFakeApp, 'build'))),
+    );
+  });
+
+  test('concurrent scans of 4 project-scoped categories share a single walk',
+      () async {
+    final projectsRoot = p.join(tempHome.path, 'git');
+    final appDir = p.join(projectsRoot, 'shared_app');
+    _writeSizedFile(p.join(appDir, 'pubspec.yaml'), 64);
+    _writeSizedFile(p.join(appDir, 'pubspec.lock'), 64);
+    _writeSizedFile(p.join(appDir, 'build/out.bin'), 256);
+    _writeSizedFile(p.join(appDir, '.dart_tool/build/gen.dart'), 256);
+    _writeSizedFile(p.join(appDir, 'android/.gradle/cache.bin'), 256);
+    _writeSizedFile(p.join(appDir, 'ios/Pods/Manifest.lock'), 256);
+
+    final items = service.createInitialItems(customProjectsRoot: projectsRoot);
+    final projectItems = items.where(
+      (e) =>
+          e.type == CacheCategoryType.flutterBuildDirs ||
+          e.type == CacheCategoryType.flutterDartToolBuild ||
+          e.type == CacheCategoryType.flutterAndroidGradleDirs ||
+          e.type == CacheCategoryType.flutterPodsDirs,
+    );
+
+    final results = await Future.wait([
+      for (final item in projectItems) service.scanItem(item),
+    ]);
+
+    expect(results.every((r) => r.discoveredPaths.isNotEmpty), isTrue);
+    expect(service.debugProjectRootsScanCount, 1);
+
+    service.clearProjectRootsCache();
+    await service.scanItem(projectItems.first);
+    expect(service.debugProjectRootsScanCount, 2);
+  });
+
+  test(
+      'cleanItem continues deleting remaining paths and throws when one path fails',
+      () async {
+    final writableDir = p.join(tempHome.path, 'writable_build');
+    final lockedParent = p.join(tempHome.path, 'locked_parent');
+    final lockedChildDir = p.join(lockedParent, 'protected_build');
+    _writeSizedFile(p.join(writableDir, 'ok.bin'), 1024);
+    _writeSizedFile(p.join(lockedChildDir, 'locked.bin'), 1024);
+
+    // 親ディレクトリを読み取り専用にして子ディレクトリの削除を失敗させる
+    final chmodLock = Process.runSync('chmod', ['555', lockedParent]);
+    expect(chmodLock.exitCode, 0);
+    addTearDown(() {
+      if (Directory(lockedParent).existsSync()) {
+        Process.runSync('chmod', ['755', lockedParent]);
+      }
+      if (Directory(lockedChildDir).existsSync()) {
+        Process.runSync('chmod', ['755', lockedChildDir]);
+      }
+    });
+
+    final item = _itemByType(service, CacheCategoryType.flutterBuildDirs)
+        .copyWith(discoveredPaths: [lockedChildDir, writableDir]);
+
+    Object? thrown;
+    try {
+      await service.cleanItem(item);
+    } catch (e) {
+      thrown = e;
+    }
+
+    // 失敗後も後続の削除可能ディレクトリは削除され、かつ例外が通知される
+    expect(Directory(writableDir).existsSync(), isFalse);
+    expect(Directory(lockedChildDir).existsSync(), isTrue);
+    expect(thrown, isA<Exception>());
+    expect(thrown.toString(), contains('一部の削除に失敗しました'));
+    expect(thrown.toString(), contains('成功 1 件 / 失敗 1 件'));
+  });
 }

@@ -56,9 +56,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   int get _selectedCount => _items.where((item) => item.isSelected).length;
 
-  /// 全項目とディスク容量を並列スキャン
+  static const int _maxScanConcurrency = 5;
+
+  /// 全項目とディスク容量を並列スキャン（同時実行数を制限）
   Future<void> _scanAll() async {
     if (_isAnyCleaning) return;
+
+    _service.clearProjectRootsCache();
 
     setState(() {
       _bannerMessage = null;
@@ -75,9 +79,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     final diskFuture = _service.fetchDiskSpaceInfo();
 
-    await Future.wait([
-      for (int i = 0; i < _items.length; i++) _scanSingleIndex(i),
-    ]);
+    await _scanIndices(
+      [for (int i = 0; i < _items.length; i++) i],
+      markScanning: false,
+    );
 
     final diskInfo = await diskFuture;
     if (!mounted) return;
@@ -86,14 +91,43 @@ class _DashboardScreenState extends State<DashboardScreen> {
     });
   }
 
-  Future<void> _scanSingleIndex(int index) async {
-    final current = _items[index];
-    setState(() {
-      _items[index] = current.copyWith(
-        isScanning: true,
-        clearErrorMessage: true,
-      );
-    });
+  Future<void> _scanIndices(
+    List<int> indices, {
+    bool markScanning = true,
+  }) async {
+    if (indices.isEmpty) return;
+
+    int cursor = 0;
+    final workerCount = indices.length < _maxScanConcurrency
+        ? indices.length
+        : _maxScanConcurrency;
+
+    Future<void> runWorker() async {
+      while (mounted) {
+        if (cursor >= indices.length) return;
+        final targetIndex = indices[cursor++];
+        await _scanSingleIndex(targetIndex, markScanning: markScanning);
+      }
+    }
+
+    await Future.wait([
+      for (int w = 0; w < workerCount; w++) runWorker(),
+    ]);
+  }
+
+  Future<void> _scanSingleIndex(
+    int index, {
+    bool markScanning = true,
+  }) async {
+    if (markScanning) {
+      final current = _items[index];
+      setState(() {
+        _items[index] = current.copyWith(
+          isScanning: true,
+          clearErrorMessage: true,
+        );
+      });
+    }
 
     try {
       final result = await _service.scanItem(_items[index]);
@@ -156,6 +190,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
     if (selectedUri == null || !mounted) return;
     final selectedDirectory = p.normalize(selectedUri.toFilePath());
+    _service.clearProjectRootsCache(selectedDirectory);
 
     final affectedIndices = <int>[];
     setState(() {
@@ -171,9 +206,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       }
     });
 
-    await Future.wait([
-      for (final i in affectedIndices) _scanSingleIndex(i),
-    ]);
+    await _scanIndices(affectedIndices);
   }
 
   String _shortenPath(String path) {
@@ -469,9 +502,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     final diskFuture = _service.fetchDiskSpaceInfo();
     if (relatedIndices.isNotEmpty) {
-      await Future.wait([
-        for (final relIdx in relatedIndices) _scanSingleIndex(relIdx),
-      ]);
+      await _scanIndices(relatedIndices);
     }
 
     final diskInfo = await diskFuture;
@@ -1028,21 +1059,31 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                        const Spacer(),
-                        if (disk != null)
-                          Text(
-                            '空き容量: ${formatBytes(disk.availableBytes)} / 総容量: ${formatBytes(disk.totalBytes)} （使用率 ${(usedRatio * 100).toStringAsFixed(1)}%）',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w500,
-                              color: isDark ? Colors.white70 : Colors.black87,
-                            ),
-                          )
-                        else
-                          const Text(
-                            'ストレージ情報を取得中...',
-                            style: TextStyle(fontSize: 12),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: disk != null
+                                ? Text(
+                                    '空き容量: ${formatBytes(disk.availableBytes)} / 総容量: ${formatBytes(disk.totalBytes)} （使用率 ${(usedRatio * 100).toStringAsFixed(1)}%）',
+                                    overflow: TextOverflow.ellipsis,
+                                    maxLines: 1,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w500,
+                                      color: isDark
+                                          ? Colors.white70
+                                          : Colors.black87,
+                                    ),
+                                  )
+                                : const Text(
+                                    'ストレージ情報を取得中...',
+                                    overflow: TextOverflow.ellipsis,
+                                    maxLines: 1,
+                                    style: TextStyle(fontSize: 12),
+                                  ),
                           ),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 10),
@@ -1130,32 +1171,39 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                     const SizedBox(height: 8),
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _buildLegendDot(
-                          color: const Color(0xFF0A84FF),
-                          label: disk != null
-                              ? 'その他の使用済み: ${formatBytes(otherUsedBytes)}'
-                              : 'その他の使用済み: --',
-                          isDark: isDark,
-                        ),
-                        const SizedBox(width: 16),
-                        _buildLegendDot(
-                          color: const Color(0xFFFF9F0A),
-                          label: disk != null
-                              ? '対象キャッシュ合計: ${formatBytes(_totalDetectedBytes)}（総容量の ${cacheOfTotalPct.toStringAsFixed(1)}% / 使用領域の ${cacheOfUsedPct.toStringAsFixed(1)}%）'
-                              : '対象キャッシュ合計: ${formatBytes(_totalDetectedBytes)}',
-                          isDark: isDark,
-                        ),
-                        if (_selectedBytes > 0) ...[
-                          const SizedBox(width: 16),
-                          _buildLegendDot(
-                            color: const Color(0xFF30D158),
-                            label: '選択中: ${formatBytes(_selectedBytes)}',
-                            isDark: isDark,
+                        Expanded(
+                          child: Wrap(
+                            spacing: 16,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              _buildLegendDot(
+                                color: const Color(0xFF0A84FF),
+                                label: disk != null
+                                    ? 'その他の使用済み: ${formatBytes(otherUsedBytes)}'
+                                    : 'その他の使用済み: --',
+                                isDark: isDark,
+                              ),
+                              _buildLegendDot(
+                                color: const Color(0xFFFF9F0A),
+                                label: disk != null
+                                    ? '対象キャッシュ合計: ${formatBytes(_totalDetectedBytes)}（総容量の ${cacheOfTotalPct.toStringAsFixed(1)}% / 使用領域の ${cacheOfUsedPct.toStringAsFixed(1)}%）'
+                                    : '対象キャッシュ合計: ${formatBytes(_totalDetectedBytes)}',
+                                isDark: isDark,
+                              ),
+                              if (_selectedBytes > 0)
+                                _buildLegendDot(
+                                  color: const Color(0xFF30D158),
+                                  label: '選択中: ${formatBytes(_selectedBytes)}',
+                                  isDark: isDark,
+                                ),
+                            ],
                           ),
-                        ],
-                        const Spacer(),
-                        if (disk != null)
+                        ),
+                        if (disk != null) ...[
+                          const SizedBox(width: 12),
                           Text(
                             '空き: ${formatBytes(disk.availableBytes)}',
                             style: TextStyle(
@@ -1164,6 +1212,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               color: isDark ? Colors.white70 : Colors.black87,
                             ),
                           ),
+                        ],
                       ],
                     ),
                   ],
@@ -1280,53 +1329,61 @@ class _DashboardScreenState extends State<DashboardScreen> {
               color: isDark ? Colors.white70 : Colors.black87,
             ),
           ),
-          const Spacer(),
-          TextButton.icon(
-            onPressed: (_isAnyScanning ||
-                    _isAnyCleaning ||
-                    !hasRecommended ||
-                    isExactlyRecommendedSelected)
-                ? null
-                : _selectRecommendedItems,
-            icon: const Icon(
-              CupertinoIcons.sparkles,
-              size: 15,
-            ),
-            label: const Text(
-              '推奨項目のみ選択',
-              style: TextStyle(fontSize: 12.5),
-            ),
-          ),
-          const SizedBox(width: 4),
-          TextButton.icon(
-            onPressed: (_isAnyScanning ||
-                    _isAnyCleaning ||
-                    !hasCleanable ||
-                    allCleanableSelected)
-                ? null
-                : () => _toggleSelectAll(true),
-            icon: const Icon(
-              CupertinoIcons.checkmark_square,
-              size: 16,
-            ),
-            label: const Text(
-              'すべて選択',
-              style: TextStyle(fontSize: 12.5),
-            ),
-          ),
-          const SizedBox(width: 4),
-          TextButton.icon(
-            onPressed:
-                (_isAnyScanning || _isAnyCleaning || !hasAnySelected)
-                    ? null
-                    : () => _toggleSelectAll(false),
-            icon: const Icon(
-              CupertinoIcons.clear,
-              size: 15,
-            ),
-            label: const Text(
-              '選択解除',
-              style: TextStyle(fontSize: 12.5),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 4,
+              runSpacing: 4,
+              children: [
+                TextButton.icon(
+                  onPressed: (_isAnyScanning ||
+                          _isAnyCleaning ||
+                          !hasRecommended ||
+                          isExactlyRecommendedSelected)
+                      ? null
+                      : _selectRecommendedItems,
+                  icon: const Icon(
+                    CupertinoIcons.sparkles,
+                    size: 15,
+                  ),
+                  label: const Text(
+                    '推奨項目のみ選択',
+                    style: TextStyle(fontSize: 12.5),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: (_isAnyScanning ||
+                          _isAnyCleaning ||
+                          !hasCleanable ||
+                          allCleanableSelected)
+                      ? null
+                      : () => _toggleSelectAll(true),
+                  icon: const Icon(
+                    CupertinoIcons.checkmark_square,
+                    size: 16,
+                  ),
+                  label: const Text(
+                    'すべて選択',
+                    style: TextStyle(fontSize: 12.5),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed:
+                      (_isAnyScanning || _isAnyCleaning || !hasAnySelected)
+                          ? null
+                          : () => _toggleSelectAll(false),
+                  icon: const Icon(
+                    CupertinoIcons.clear,
+                    size: 15,
+                  ),
+                  label: const Text(
+                    '選択解除',
+                    style: TextStyle(fontSize: 12.5),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -1662,42 +1719,52 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ],
       ),
       child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            decoration: BoxDecoration(
-              color: const Color(0xFF0A84FF).withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  CupertinoIcons.chart_pie_fill,
-                  size: 16,
-                  color: Color(0xFF0A84FF),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  '選択中 ($_selectedCount 項目): ',
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w500,
-                    color: isDark ? Colors.white70 : Colors.black87,
-                  ),
-                ),
-                Text(
-                  '合計 ${formatBytes(_selectedBytes)} 削減可能',
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
+          Flexible(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFF0A84FF).withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    CupertinoIcons.chart_pie_fill,
+                    size: 16,
                     color: Color(0xFF0A84FF),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          '選択中 ($_selectedCount 項目): ',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w500,
+                            color: isDark ? Colors.white70 : Colors.black87,
+                          ),
+                        ),
+                        Text(
+                          '合計 ${formatBytes(_selectedBytes)} 削減可能',
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF0A84FF),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-          const Spacer(),
+          const SizedBox(width: 16),
           FilledButton(
             onPressed: canExecuteBatch ? _confirmAndCleanSelected : null,
             style: FilledButton.styleFrom(

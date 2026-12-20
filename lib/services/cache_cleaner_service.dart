@@ -39,6 +39,71 @@ class CacheCleanerService {
   final String? _customAndroidSdkPath;
   final Future<bool> Function()? _isAndroidEmulatorRunning;
 
+  static const Duration _projectRootsCacheTtl = Duration(seconds: 10);
+  final Map<String, Future<List<String>>> _projectRootsInFlight = {};
+  final Map<String, ({DateTime fetchedAt, List<String> roots})>
+      _projectRootsCache = {};
+  int _projectRootsScanCount = 0;
+
+  /// Isolate による Flutter プロジェクトルート走査が実際に起動された回数（テスト検証用）
+  int get debugProjectRootsScanCount => _projectRootsScanCount;
+
+  /// Flutter プロジェクトルートの走査キャッシュを破棄
+  void clearProjectRootsCache([String? rootPath]) {
+    if (rootPath == null) {
+      _projectRootsCache.clear();
+      return;
+    }
+    _projectRootsCache.remove(p.normalize(rootPath));
+  }
+
+  /// 指定フォルダ配下の Flutter プロジェクトルート一覧を TTL 付きで共有取得
+  Future<List<String>> _discoverFlutterProjectRoots(String rootPath) async {
+    final normalized = p.normalize(rootPath);
+    final inFlight = _projectRootsInFlight[normalized];
+    if (inFlight != null) {
+      return inFlight;
+    }
+
+    final cached = _projectRootsCache[normalized];
+    if (cached != null &&
+        DateTime.now().difference(cached.fetchedAt) < _projectRootsCacheTtl) {
+      return cached.roots;
+    }
+
+    _projectRootsScanCount++;
+    final future = Isolate.run(
+      () => _findFlutterProjectRootsInIsolate(normalized),
+    );
+    _projectRootsInFlight[normalized] = future;
+    try {
+      final roots = await future;
+      _projectRootsCache[normalized] = (
+        fetchedAt: DateTime.now(),
+        roots: roots,
+      );
+      return roots;
+    } finally {
+      _projectRootsInFlight.remove(normalized);
+    }
+  }
+
+  /// ディレクトリ群の最終更新日時を非同期で一括取得（`sort` 内の同期 I/O を回避）
+  Future<Map<String, DateTime>> _collectModifiedTimes(
+    Iterable<Directory> dirs,
+  ) async {
+    final modifiedTimes = <String, DateTime>{};
+    for (final dir in dirs) {
+      try {
+        final stat = await dir.stat();
+        modifiedTimes[dir.path] = stat.modified;
+      } catch (_) {
+        modifiedTimes[dir.path] = DateTime.fromMillisecondsSinceEpoch(0);
+      }
+    }
+    return modifiedTimes;
+  }
+
   /// Android SDK のルートパスを解決
   String get androidSdkPath {
     final custom = _customAndroidSdkPath;
@@ -604,16 +669,17 @@ class CacheCleanerService {
               }
             }
             if (buildDirs.length > 1) {
+              final modifiedTimes = await _collectModifiedTimes(buildDirs);
+              final fallbackTime = DateTime.fromMillisecondsSinceEpoch(0);
               buildDirs.sort((a, b) {
                 final cmp = compareNatural(
                   p.basename(b.path),
                   p.basename(a.path),
                 );
                 if (cmp != 0) return cmp;
-                return b
-                    .statSync()
-                    .modified
-                    .compareTo(a.statSync().modified);
+                return (modifiedTimes[b.path] ?? fallbackTime).compareTo(
+                  modifiedTimes[a.path] ?? fallbackTime,
+                );
               });
               for (final oldDir in buildDirs.skip(1)) {
                 olderCacheDirs.add(oldDir.path);
@@ -887,9 +953,16 @@ class CacheCleanerService {
       );
     }
 
-    final foundDirs = await Isolate.run(
-      () => _findFlutterProjectSubdirsInIsolate(rootPath, relativeSubpaths),
-    );
+    final projectRoots = await _discoverFlutterProjectRoots(rootPath);
+    final foundDirs = <String>[];
+    for (final projectRoot in projectRoots) {
+      for (final rel in relativeSubpaths) {
+        final target = Directory(p.join(projectRoot, rel));
+        if (await target.exists()) {
+          foundDirs.add(target.path);
+        }
+      }
+    }
 
     if (foundDirs.isEmpty) {
       return ScanResult(
@@ -945,6 +1018,8 @@ class CacheCleanerService {
     }
 
     // ソート（降順: 先頭が最新）
+    final modifiedTimes = await _collectModifiedTimes(subDirs);
+    final fallbackTime = DateTime.fromMillisecondsSinceEpoch(0);
     if (byVersionNumber) {
       subDirs.sort((a, b) {
         final cmp = compareVersionStrings(
@@ -952,13 +1027,15 @@ class CacheCleanerService {
           p.basename(a.path),
         );
         if (cmp != 0) return cmp;
-        final bMod = b.statSync().modified;
-        final aMod = a.statSync().modified;
+        final bMod = modifiedTimes[b.path] ?? fallbackTime;
+        final aMod = modifiedTimes[a.path] ?? fallbackTime;
         return bMod.compareTo(aMod);
       });
     } else {
       subDirs.sort(
-        (a, b) => b.statSync().modified.compareTo(a.statSync().modified),
+        (a, b) => (modifiedTimes[b.path] ?? fallbackTime).compareTo(
+          modifiedTimes[a.path] ?? fallbackTime,
+        ),
       );
     }
 
@@ -1011,13 +1088,17 @@ class CacheCleanerService {
       if (studioDirs.isEmpty) continue;
       foundAnyStudioDir = true;
 
+      final modifiedTimes = await _collectModifiedTimes(studioDirs);
+      final fallbackTime = DateTime.fromMillisecondsSinceEpoch(0);
       studioDirs.sort((a, b) {
         final cmp = compareVersionStrings(
           p.basename(b.path),
           p.basename(a.path),
         );
         if (cmp != 0) return cmp;
-        return b.statSync().modified.compareTo(a.statSync().modified);
+        return (modifiedTimes[b.path] ?? fallbackTime).compareTo(
+          modifiedTimes[a.path] ?? fallbackTime,
+        );
       });
 
       final latestName = p.basename(studioDirs.first.path);
@@ -1121,24 +1202,21 @@ class CacheCleanerService {
     }
 
     final allImageDirs = <Directory>[];
-    void walk(Directory current, int depth) {
+    Future<void> walk(Directory current, int depth) async {
       if (depth > 4) return;
-      List<FileSystemEntity> children;
-      try {
-        children = current.listSync(followLinks: false);
-      } catch (_) {
-        return;
-      }
-
       bool isImageDir = false;
       final subDirs = <Directory>[];
-      for (final child in children) {
-        final base = p.basename(child.path);
-        if (child is File && base == 'source.properties') {
-          isImageDir = true;
-        } else if (child is Directory && !base.startsWith('.')) {
-          subDirs.add(child);
+      try {
+        await for (final child in current.list(followLinks: false)) {
+          final base = p.basename(child.path);
+          if (child is File && base == 'source.properties') {
+            isImageDir = true;
+          } else if (child is Directory && !base.startsWith('.')) {
+            subDirs.add(child);
+          }
         }
+      } catch (_) {
+        return;
       }
 
       if (isImageDir) {
@@ -1147,11 +1225,11 @@ class CacheCleanerService {
       }
 
       for (final sub in subDirs) {
-        walk(sub, depth + 1);
+        await walk(sub, depth + 1);
       }
     }
 
-    walk(imagesDir, 0);
+    await walk(imagesDir, 0);
 
     if (allImageDirs.isEmpty) {
       return const ScanResult(
@@ -1275,13 +1353,17 @@ class CacheCleanerService {
 
       if (subDirs.isEmpty) continue;
 
+      final modifiedTimes = await _collectModifiedTimes(subDirs);
+      final fallbackTime = DateTime.fromMillisecondsSinceEpoch(0);
       subDirs.sort((a, b) {
         final cmp = compareVersionStrings(
           p.basename(b.path),
           p.basename(a.path),
         );
         if (cmp != 0) return cmp;
-        return b.statSync().modified.compareTo(a.statSync().modified);
+        return (modifiedTimes[b.path] ?? fallbackTime).compareTo(
+          modifiedTimes[a.path] ?? fallbackTime,
+        );
       });
 
       protectedNames.add(p.basename(subDirs.first.path));
@@ -1373,13 +1455,17 @@ class CacheCleanerService {
       }
     }
 
+    final modifiedTimes = await _collectModifiedTimes(versionedDirs);
+    final fallbackTime = DateTime.fromMillisecondsSinceEpoch(0);
     versionedDirs.sort((a, b) {
       final cmp = compareVersionStrings(
         p.basename(b.path),
         p.basename(a.path),
       );
       if (cmp != 0) return cmp;
-      return b.statSync().modified.compareTo(a.statSync().modified);
+      return (modifiedTimes[b.path] ?? fallbackTime).compareTo(
+        modifiedTimes[a.path] ?? fallbackTime,
+      );
     });
 
     final protectedNames = <String>{
@@ -1456,8 +1542,12 @@ class CacheCleanerService {
       );
     }
 
+    final modifiedTimes = await _collectModifiedTimes(archiveDirs);
+    final fallbackTime = DateTime.fromMillisecondsSinceEpoch(0);
     archiveDirs.sort(
-      (a, b) => b.statSync().modified.compareTo(a.statSync().modified),
+      (a, b) => (modifiedTimes[b.path] ?? fallbackTime).compareTo(
+        modifiedTimes[a.path] ?? fallbackTime,
+      ),
     );
 
     final latestName = p.basename(archiveDirs.first.path);
@@ -1654,21 +1744,23 @@ class CacheCleanerService {
       case CacheCategoryType.gradle:
         final path = item.targetPath;
         if (path == null) return '対象パスが未設定です';
-        await _deleteDirectoryContents(path);
-        return 'キャッシュファイルを削除しました';
+        final result = await _deleteDirectoryContents(path);
+        return _formatContentsCleanResult('キャッシュファイルを削除しました', result);
 
       case CacheCategoryType.xcodePreviews:
-        try {
-          await _runCommandWithUserPath(
-            'xcrun',
-            ['simctl', '--set', 'previews', 'delete', 'all'],
-          );
-        } catch (_) {}
+        final cmdResult = await _tryRunCommand(
+          'xcrun',
+          ['simctl', '--set', 'previews', 'delete', 'all'],
+        );
         final path = item.targetPath;
-        if (path != null) {
-          await _deleteDirectoryContents(path);
-        }
-        return 'Xcode Previews キャッシュを削除しました';
+        final dirResult = path != null
+            ? await _deleteDirectoryContents(path)
+            : (deletedCount: 0, skippedCount: 0);
+        return _formatCommandAndContentsCleanResult(
+          'Xcode Previews キャッシュを削除しました',
+          cmdResult: cmdResult,
+          dirResult: dirResult,
+        );
 
       case CacheCategoryType.iosDeviceSupport:
       case CacheCategoryType.gradleWrapperDists:
@@ -1678,26 +1770,17 @@ class CacheCleanerService {
       case CacheCategoryType.fvmVersions:
       case CacheCategoryType.xcodeArchives:
       case CacheCategoryType.androidSdkNdk:
-        final dirs = item.discoveredPaths;
-        int deletedCount = 0;
-        for (final dirPath in dirs) {
-          final dir = Directory(dirPath);
-          if (await dir.exists()) {
-            await dir.delete(recursive: true);
-            deletedCount++;
-          }
-        }
+        final result = await _deletePaths(item.discoveredPaths);
         // Xcode Archives で空になった日付フォルダも整理
         if (item.type == CacheCategoryType.xcodeArchives &&
             item.targetPath != null) {
           await _removeEmptySubdirectories(item.targetPath!);
         }
-        return '最新版を保護し、古い $deletedCount 件を削除しました';
+        _throwIfPathDeletionFailed(result);
+        return '最新版を保護し、古い ${result.deletedCount} 件を削除しました';
 
       case CacheCategoryType.iosSimulatorRuntimes:
-        try {
-          await _runCommandWithUserPath('xcrun', ['simctl', 'shutdown', 'all']);
-        } catch (_) {}
+        await _tryRunCommand('xcrun', ['simctl', 'shutdown', 'all']);
         int deletedCount = 0;
         final errors = <String>[];
         for (final runtimeId in item.discoveredPaths) {
@@ -1720,18 +1803,12 @@ class CacheCleanerService {
         return '古いシミュレータランタイム $deletedCount 件を削除しました';
 
       case CacheCategoryType.androidSdkSystemImages:
-        int deletedCount = 0;
-        for (final dirPath in item.discoveredPaths) {
-          final dir = Directory(dirPath);
-          if (await dir.exists()) {
-            await dir.delete(recursive: true);
-            deletedCount++;
-          }
-        }
+        final result = await _deletePaths(item.discoveredPaths);
         if (item.targetPath != null) {
           await _removeEmptyDirectoriesRecursively(item.targetPath!);
         }
-        return '未使用のシステムイメージ $deletedCount 件を削除しました（使用中は保護）';
+        _throwIfPathDeletionFailed(result);
+        return '未使用のシステムイメージ ${result.deletedCount} 件を削除しました（使用中は保護）';
 
       case CacheCategoryType.androidAvdCache:
         final isRunning = await _checkAndroidEmulatorRunning();
@@ -1740,27 +1817,13 @@ class CacheCleanerService {
             'Android エミュレータが起動中です。エミュレータを終了してから再度実行してください。',
           );
         }
-        int deletedCount = 0;
-        for (final targetPath in item.discoveredPaths) {
-          final entityType = await FileSystemEntity.type(
-            targetPath,
-            followLinks: false,
-          );
-          if (entityType == FileSystemEntityType.directory) {
-            await Directory(targetPath).delete(recursive: true);
-            deletedCount++;
-          } else if (entityType == FileSystemEntityType.file) {
-            await File(targetPath).delete();
-            deletedCount++;
-          }
-        }
-        return 'AVD スナップショット・キャッシュ $deletedCount 件を削除しました';
+        final result = await _deletePaths(item.discoveredPaths);
+        _throwIfPathDeletionFailed(result);
+        return 'AVD スナップショット・キャッシュ ${result.deletedCount} 件を削除しました';
 
       case CacheCategoryType.iosSimulators:
         // 起動中のシミュレータが存在すると erase all に失敗するため、事前にシャットダウン
-        try {
-          await _runCommandWithUserPath('xcrun', ['simctl', 'shutdown', 'all']);
-        } catch (_) {}
+        await _tryRunCommand('xcrun', ['simctl', 'shutdown', 'all']);
         final result = await _runCommandWithUserPath(
           'xcrun',
           ['simctl', 'erase', 'all'],
@@ -1773,131 +1836,110 @@ class CacheCleanerService {
         return '全シミュレータを初期状態にリセットしました';
 
       case CacheCategoryType.iosUnavailableSimulators:
-        try {
-          await _runCommandWithUserPath(
-            'xcrun',
-            ['simctl', 'delete', 'unavailable'],
+        final cmdResult = await _tryRunCommand(
+          'xcrun',
+          ['simctl', 'delete', 'unavailable'],
+        );
+        final pathResult = await _deletePaths(item.discoveredPaths);
+        _throwIfPathDeletionFailed(pathResult);
+        if (!cmdResult.succeeded && pathResult.deletedCount == 0) {
+          throw Exception(
+            'xcrun simctl delete unavailable に失敗しました: ${cmdResult.errorDetail}',
           );
-        } catch (_) {}
-        for (final dirPath in item.discoveredPaths) {
-          final dir = Directory(dirPath);
-          if (await dir.exists()) {
-            await dir.delete(recursive: true);
-          }
         }
-        return '不要なシミュレータと古い dyld キャッシュを削除しました（最新は保護）';
+        final baseMsg = '不要なシミュレータと古い dyld キャッシュを削除しました（最新は保護）';
+        return cmdResult.succeeded
+            ? baseMsg
+            : '$baseMsg（simctl 警告: ${cmdResult.errorDetail}）';
 
       case CacheCategoryType.cocoapods:
-        try {
-          await _runCommandWithUserPath('pod', ['cache', 'clean', '--all']);
-        } catch (_) {}
+        final cmdResult = await _tryRunCommand(
+          'pod',
+          ['cache', 'clean', '--all'],
+        );
         final path = item.targetPath;
-        if (path != null) {
-          await _deleteDirectoryContents(path);
-        }
-        return 'CocoaPods キャッシュを削除しました';
+        final dirResult = path != null
+            ? await _deleteDirectoryContents(path)
+            : (deletedCount: 0, skippedCount: 0);
+        return _formatCommandAndContentsCleanResult(
+          'CocoaPods キャッシュを削除しました',
+          cmdResult: cmdResult,
+          dirResult: dirResult,
+        );
 
       case CacheCategoryType.pubCache:
-        bool cleanedByCmd = false;
-        try {
-          final res = await _runCommandWithUserPath(
-            'dart',
-            ['pub', 'cache', 'clean', '-f'],
+        final cmdResult = await _tryRunCommand(
+          'dart',
+          ['pub', 'cache', 'clean', '-f'],
+        );
+        if (!cmdResult.succeeded && item.targetPath != null) {
+          final dirResult = await _deleteDirectoryContents(item.targetPath!);
+          return _formatCommandAndContentsCleanResult(
+            'Dart / Flutter パッケージキャッシュを削除しました',
+            cmdResult: cmdResult,
+            dirResult: dirResult,
           );
-          if (res.exitCode == 0) {
-            cleanedByCmd = true;
-          }
-        } catch (_) {}
-
-        if (!cleanedByCmd && item.targetPath != null) {
-          await _deleteDirectoryContents(item.targetPath!);
         }
         return 'Dart / Flutter パッケージキャッシュを削除しました';
 
       case CacheCategoryType.flutterBuildDirs:
-        final dirs = item.discoveredPaths;
-        int deletedCount = 0;
-        for (final dirPath in dirs) {
-          final dir = Directory(dirPath);
-          if (await dir.exists()) {
-            await dir.delete(recursive: true);
-            deletedCount++;
-          }
-        }
-        return '$deletedCount 個の build/ ディレクトリを削除しました';
+        final result = await _deletePaths(item.discoveredPaths);
+        _throwIfPathDeletionFailed(result);
+        return '${result.deletedCount} 個の build/ ディレクトリを削除しました';
 
       case CacheCategoryType.flutterDartToolBuild:
-        final dirs = item.discoveredPaths;
-        int deletedCount = 0;
-        for (final dirPath in dirs) {
-          final dir = Directory(dirPath);
-          if (await dir.exists()) {
-            await dir.delete(recursive: true);
-            deletedCount++;
-          }
-        }
-        return '$deletedCount 個の .dart_tool/build/ を削除しました';
+        final result = await _deletePaths(item.discoveredPaths);
+        _throwIfPathDeletionFailed(result);
+        return '${result.deletedCount} 個の .dart_tool/build/ を削除しました';
 
       case CacheCategoryType.flutterAndroidGradleDirs:
-        final dirs = item.discoveredPaths;
-        int deletedCount = 0;
-        for (final dirPath in dirs) {
-          final dir = Directory(dirPath);
-          if (await dir.exists()) {
-            await dir.delete(recursive: true);
-            deletedCount++;
-          }
-        }
-        return '$deletedCount 個の android/.gradle/ を削除しました';
+        final result = await _deletePaths(item.discoveredPaths);
+        _throwIfPathDeletionFailed(result);
+        return '${result.deletedCount} 個の android/.gradle/ を削除しました';
 
       case CacheCategoryType.flutterPodsDirs:
-        final dirs = item.discoveredPaths;
-        int deletedCount = 0;
-        for (final dirPath in dirs) {
-          final dir = Directory(dirPath);
-          if (await dir.exists()) {
-            await dir.delete(recursive: true);
-            deletedCount++;
-          }
-        }
-        return '$deletedCount 個の Pods/ ディレクトリを削除しました';
+        final result = await _deletePaths(item.discoveredPaths);
+        _throwIfPathDeletionFailed(result);
+        return '${result.deletedCount} 個の Pods/ ディレクトリを削除しました';
 
       case CacheCategoryType.homebrewCache:
-        try {
-          await _runCommandWithUserPath('brew', ['cleanup', '-s']);
-        } catch (_) {}
+        final cmdResult = await _tryRunCommand('brew', ['cleanup', '-s']);
         final path = item.targetPath;
-        if (path != null) {
-          await _deleteDirectoryContents(path);
-        }
-        return 'Homebrew キャッシュを削除しました';
+        final dirResult = path != null
+            ? await _deleteDirectoryContents(path)
+            : (deletedCount: 0, skippedCount: 0);
+        return _formatCommandAndContentsCleanResult(
+          'Homebrew キャッシュを削除しました',
+          cmdResult: cmdResult,
+          dirResult: dirResult,
+        );
 
       case CacheCategoryType.xcodeLogs:
         final targets = item.discoveredPaths.isNotEmpty
             ? item.discoveredPaths
             : _xcodeLogsCandidatePaths;
-        for (final dirPath in targets) {
-          await _deleteDirectoryContents(dirPath);
-        }
-        return 'Xcode / CoreSimulator ログを削除しました';
+        final result = await _deleteMultipleDirectoryContents(targets);
+        return _formatContentsCleanResult(
+          'Xcode / CoreSimulator ログを削除しました',
+          result,
+        );
 
       case CacheCategoryType.androidBuildCache:
         final targets = item.discoveredPaths.isNotEmpty
             ? item.discoveredPaths
             : _androidBuildCacheCandidatePaths;
-        for (final dirPath in targets) {
-          await _deleteDirectoryContents(dirPath);
-        }
-        return 'Android ビルドキャッシュを削除しました';
+        final result = await _deleteMultipleDirectoryContents(targets);
+        return _formatContentsCleanResult('Android ビルドキャッシュを削除しました', result);
 
       case CacheCategoryType.nodePackageCache:
         final targets = item.discoveredPaths.isNotEmpty
             ? item.discoveredPaths
             : _nodeCacheCandidatePaths;
-        for (final dirPath in targets) {
-          await _deleteDirectoryContents(dirPath);
-        }
-        return 'npm / Yarn / pnpm キャッシュを削除しました';
+        final result = await _deleteMultipleDirectoryContents(targets);
+        return _formatContentsCleanResult(
+          'npm / Yarn / pnpm キャッシュを削除しました',
+          result,
+        );
     }
   }
 
@@ -1977,19 +2019,118 @@ class CacheCleanerService {
     }
   }
 
+  /// 複数パスを Isolate 上で一括削除（個別失敗があっても後続の削除を続行）
+  Future<({int deletedCount, List<String> failedItems})> _deletePaths(
+    List<String> paths,
+  ) async {
+    if (paths.isEmpty) {
+      return (deletedCount: 0, failedItems: const <String>[]);
+    }
+    return Isolate.run(() => _deletePathsInIsolate(paths));
+  }
+
+  void _throwIfPathDeletionFailed(
+    ({int deletedCount, List<String> failedItems}) result,
+  ) {
+    if (result.failedItems.isEmpty) return;
+    final sample = result.failedItems.take(3).join(' / ');
+    final suffix = result.failedItems.length > 3 ? ' 他' : '';
+    throw Exception(
+      '一部の削除に失敗しました（成功 ${result.deletedCount} 件 / 失敗 ${result.failedItems.length} 件）: $sample$suffix',
+    );
+  }
+
   /// ディレクトリ自体は残し、中身（サブディレクトリ・ファイル）を Isolate で安全に全削除
-  Future<void> _deleteDirectoryContents(String dirPath) async {
-    await Isolate.run(() {
+  Future<({int deletedCount, int skippedCount})> _deleteDirectoryContents(
+    String dirPath,
+  ) async {
+    return Isolate.run(() {
       final dir = Directory(dirPath);
-      if (!dir.existsSync()) return;
+      if (!dir.existsSync()) {
+        return (deletedCount: 0, skippedCount: 0);
+      }
+      int deletedCount = 0;
+      int skippedCount = 0;
       for (final entity in dir.listSync(followLinks: false)) {
         try {
           entity.deleteSync(recursive: true);
+          deletedCount++;
         } catch (_) {
-          // ロック中ファイルなどはスキップして続行
+          skippedCount++;
         }
       }
+      return (deletedCount: deletedCount, skippedCount: skippedCount);
     });
+  }
+
+  Future<({int deletedCount, int skippedCount})>
+      _deleteMultipleDirectoryContents(List<String> dirPaths) async {
+    int deletedCount = 0;
+    int skippedCount = 0;
+    for (final dirPath in dirPaths) {
+      final res = await _deleteDirectoryContents(dirPath);
+      deletedCount += res.deletedCount;
+      skippedCount += res.skippedCount;
+    }
+    return (deletedCount: deletedCount, skippedCount: skippedCount);
+  }
+
+  String _formatContentsCleanResult(
+    String baseMessage,
+    ({int deletedCount, int skippedCount}) result,
+  ) {
+    if (result.skippedCount > 0 && result.deletedCount == 0) {
+      throw Exception(
+        '使用中または権限不足のため削除できませんでした（${result.skippedCount} 件スキップ）',
+      );
+    }
+    if (result.skippedCount > 0) {
+      return '$baseMessage（使用中などの理由で ${result.skippedCount} 件をスキップ）';
+    }
+    return baseMessage;
+  }
+
+  String _formatCommandAndContentsCleanResult(
+    String baseMessage, {
+    required ({bool succeeded, String? errorDetail}) cmdResult,
+    required ({int deletedCount, int skippedCount}) dirResult,
+  }) {
+    if (dirResult.skippedCount > 0 && dirResult.deletedCount == 0) {
+      final cmdNote = !cmdResult.succeeded && cmdResult.errorDetail != null
+          ? '・コマンド失敗: ${cmdResult.errorDetail}'
+          : '';
+      throw Exception(
+        '使用中または権限不足のため削除できませんでした（${dirResult.skippedCount} 件スキップ$cmdNote）',
+      );
+    }
+    final notes = <String>[];
+    if (dirResult.skippedCount > 0) {
+      notes.add('使用中などの理由で ${dirResult.skippedCount} 件をスキップ');
+    }
+    if (!cmdResult.succeeded &&
+        dirResult.deletedCount > 0 &&
+        cmdResult.errorDetail != null) {
+      notes.add('コマンド警告: ${cmdResult.errorDetail}');
+    }
+    return notes.isEmpty ? baseMessage : '$baseMessage（${notes.join('・')}）';
+  }
+
+  Future<({bool succeeded, String? errorDetail})> _tryRunCommand(
+    String executable,
+    List<String> arguments,
+  ) async {
+    try {
+      final res = await _runCommandWithUserPath(executable, arguments);
+      if (res.exitCode == 0) {
+        return (succeeded: true, errorDetail: null);
+      }
+      final stderrText = (res.stderr as String).trim();
+      final detail =
+          stderrText.isNotEmpty ? stderrText : 'exit ${res.exitCode}';
+      return (succeeded: false, errorDetail: detail);
+    } catch (e) {
+      return (succeeded: false, errorDetail: e.toString());
+    }
   }
 
   /// macOS GUI アプリからでも Homebrew / Flutter / CocoaPods 等のパスが通るように環境変数を補完して実行
@@ -2041,24 +2182,59 @@ int _calculateSizeInIsolate(String dirPath) {
   return total;
 }
 
-/// Isolate 用: 指定ルート配下の Flutter プロジェクト（`pubspec.yaml` + `.dart_tool`/`.metadata`/`pubspec.lock`）から対象サブディレクトリを検索
-List<String> _findFlutterProjectSubdirsInIsolate(
-  String rootPath,
-  List<String> relativeSubpaths,
+/// Isolate 用: 複数パスを安全に削除（1 件失敗しても後続の削除を続行）
+({int deletedCount, List<String> failedItems}) _deletePathsInIsolate(
+  List<String> paths,
 ) {
+  int deletedCount = 0;
+  final failedItems = <String>[];
+
+  for (final targetPath in paths) {
+    final entityType = FileSystemEntity.typeSync(
+      targetPath,
+      followLinks: false,
+    );
+    if (entityType == FileSystemEntityType.notFound) {
+      continue;
+    }
+    try {
+      if (entityType == FileSystemEntityType.directory) {
+        Directory(targetPath).deleteSync(recursive: true);
+      } else if (entityType == FileSystemEntityType.file) {
+        File(targetPath).deleteSync();
+      } else if (entityType == FileSystemEntityType.link) {
+        Link(targetPath).deleteSync();
+      } else {
+        continue;
+      }
+      deletedCount++;
+    } on FileSystemException catch (e) {
+      final reason = e.osError?.message ?? e.message;
+      failedItems.add('${p.basename(targetPath)} ($reason)');
+    } catch (e) {
+      failedItems.add('${p.basename(targetPath)} ($e)');
+    }
+  }
+
+  return (deletedCount: deletedCount, failedItems: failedItems);
+}
+
+/// Isolate 用: 指定ルート配下の Flutter プロジェクト（`pubspec.yaml` + `.dart_tool`/`.metadata`/`pubspec.lock`）ルート一覧を検索
+List<String> _findFlutterProjectRootsInIsolate(String rootPath) {
   final rootDir = Directory(rootPath);
   if (!rootDir.existsSync()) return const [];
 
   // 現在実行中のこのアプリ自身のバイナリが含まれるプロジェクトは誤削除防止のため除外
   final runningExecutable = Platform.resolvedExecutable;
 
-  final foundDirs = <String>[];
+  final foundRoots = <String>[];
   const ignoredDirNames = {
     '.git',
     '.dart_tool',
     '.gradle',
     '.idea',
     '.vscode',
+    'build',
     'node_modules',
     'Pods',
     'Library',
@@ -2102,12 +2278,7 @@ List<String> _findFlutterProjectSubdirsInIsolate(
         '${current.path}${Platform.pathSeparator}',
       );
       if (!isRunningProject) {
-        for (final rel in relativeSubpaths) {
-          final target = Directory(p.join(current.path, rel));
-          if (target.existsSync()) {
-            foundDirs.add(target.path);
-          }
-        }
+        foundRoots.add(current.path);
       }
     }
 
@@ -2117,5 +2288,5 @@ List<String> _findFlutterProjectSubdirsInIsolate(
   }
 
   walk(rootDir, 0);
-  return foundDirs;
+  return foundRoots;
 }
