@@ -122,7 +122,30 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
-  /// Flutter プロジェクトのルートディレクトリを変更
+  static bool _isProjectScopedCategory(CacheCategoryType type) {
+    return type == CacheCategoryType.flutterBuildDirs ||
+        type == CacheCategoryType.flutterDartToolBuild ||
+        type == CacheCategoryType.flutterAndroidGradleDirs ||
+        type == CacheCategoryType.flutterPodsDirs;
+  }
+
+  String _projectScopedHint(CacheCategoryType type, String rootPath) {
+    final shortened = _shortenPath(rootPath);
+    switch (type) {
+      case CacheCategoryType.flutterBuildDirs:
+        return p.join(shortened, '**/build');
+      case CacheCategoryType.flutterDartToolBuild:
+        return p.join(shortened, '**/.dart_tool/build');
+      case CacheCategoryType.flutterAndroidGradleDirs:
+        return p.join(shortened, '**/android/.gradle');
+      case CacheCategoryType.flutterPodsDirs:
+        return p.join(shortened, '**/{ios,macos}/Pods');
+      default:
+        return shortened;
+    }
+  }
+
+  /// Flutter プロジェクトのルートディレクトリを変更（プロジェクト系項目すべてに連動）
   Future<void> _pickFlutterProjectsDirectory(int index) async {
     final selectedUri = await FilePicker.pickDirectory(
       dialogTitle: 'Flutter プロジェクトが含まれる親フォルダを選択',
@@ -131,20 +154,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (selectedUri == null || !mounted) return;
     final selectedDirectory = p.normalize(selectedUri.toFilePath());
 
-    final home = _service.homePath;
-    final displayPath =
-        (home.isNotEmpty && selectedDirectory.startsWith(home))
-            ? '~${selectedDirectory.substring(home.length)}/**/build'
-            : '$selectedDirectory/**/build';
-
+    final affectedIndices = <int>[];
     setState(() {
-      _items[index] = _items[index].copyWith(
-        targetPath: selectedDirectory,
-        commandOrPathHint: displayPath,
-      );
+      for (int i = 0; i < _items.length; i++) {
+        if (_isProjectScopedCategory(_items[i].type)) {
+          affectedIndices.add(i);
+          _items[i] = _items[i].copyWith(
+            targetPath: selectedDirectory,
+            commandOrPathHint:
+                _projectScopedHint(_items[i].type, selectedDirectory),
+          );
+        }
+      }
     });
 
-    await _scanSingleIndex(index);
+    await Future.wait([
+      for (final i in affectedIndices) _scanSingleIndex(i),
+    ]);
   }
 
   String _shortenPath(String path) {
@@ -175,12 +201,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
       case CacheCategoryType.iosDeviceSupport:
       case CacheCategoryType.gradleWrapperDists:
+      case CacheCategoryType.gradleDaemonLogs:
       case CacheCategoryType.androidStudioCache:
       case CacheCategoryType.xcodeDocumentationCache:
       case CacheCategoryType.fvmVersions:
       case CacheCategoryType.xcodeArchives:
+      case CacheCategoryType.androidSdkNdk:
+      case CacheCategoryType.androidSdkSystemImages:
+      case CacheCategoryType.androidAvdCache:
       case CacheCategoryType.flutterBuildDirs:
+      case CacheCategoryType.flutterDartToolBuild:
+      case CacheCategoryType.flutterAndroidGradleDirs:
+      case CacheCategoryType.flutterPodsDirs:
         return item.discoveredPaths.map(_toRmCommand).toList();
+
+      case CacheCategoryType.iosSimulatorRuntimes:
+        return [
+          'xcrun simctl shutdown all',
+          ...item.discoveredPaths
+              .map((id) => 'xcrun simctl runtime delete $id'),
+        ];
 
       case CacheCategoryType.iosUnavailableSimulators:
         return [
@@ -217,6 +257,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ];
 
       case CacheCategoryType.nodePackageCache:
+      case CacheCategoryType.xcodeLogs:
+      case CacheCategoryType.androidBuildCache:
       case CacheCategoryType.xcodeDerivedData:
       case CacheCategoryType.cocoapodsRepos:
       case CacheCategoryType.swiftPackageManager:
@@ -246,15 +288,35 @@ class _DashboardScreenState extends State<DashboardScreen> {
           'すべての iOS シミュレータのデータが工場出荷状態にリセットされます（削減見込み: ${formatBytes(item.sizeBytes)}）:';
     } else if (item.type == CacheCategoryType.iosDeviceSupport ||
         item.type == CacheCategoryType.gradleWrapperDists ||
+        item.type == CacheCategoryType.gradleDaemonLogs ||
         item.type == CacheCategoryType.androidStudioCache ||
         item.type == CacheCategoryType.xcodeDocumentationCache ||
         item.type == CacheCategoryType.fvmVersions ||
-        item.type == CacheCategoryType.xcodeArchives) {
+        item.type == CacheCategoryType.xcodeArchives ||
+        item.type == CacheCategoryType.androidSdkNdk) {
       detailMessage =
           '最新版は自動で保護し、以下の古い ${item.discoveredPaths.length} 件を削除します（削減見込み: ${formatBytes(item.sizeBytes)}）:';
+    } else if (item.type == CacheCategoryType.iosSimulatorRuntimes) {
+      detailMessage =
+          '各プラットフォームの最新 1 件およびバンドル分を保護し、以下の古いシミュレータランタイム ${item.discoveredPaths.length} 件を削除します（削減見込み: ${formatBytes(item.sizeBytes)}）:';
+    } else if (item.type == CacheCategoryType.androidSdkSystemImages) {
+      detailMessage =
+          '既存 AVD で使用中のシステムイメージを保護し、未使用の ${item.discoveredPaths.length} 件を削除します（削減見込み: ${formatBytes(item.sizeBytes)}）:';
+    } else if (item.type == CacheCategoryType.androidAvdCache) {
+      detailMessage =
+          'AVD 本体・アプリデータは保護し、以下のスナップショット・キャッシュ ${item.discoveredPaths.length} 件のみを削除します（削減見込み: ${formatBytes(item.sizeBytes)}）:';
     } else if (item.type == CacheCategoryType.flutterBuildDirs) {
       detailMessage =
           '以下の ${item.discoveredPaths.length} 個の build/ ディレクトリを削除します（削減見込み: ${formatBytes(item.sizeBytes)}）:';
+    } else if (item.type == CacheCategoryType.flutterDartToolBuild) {
+      detailMessage =
+          'package_config.json は保護し、以下の ${item.discoveredPaths.length} 個の .dart_tool/build/ を削除します（削減見込み: ${formatBytes(item.sizeBytes)}）:';
+    } else if (item.type == CacheCategoryType.flutterAndroidGradleDirs) {
+      detailMessage =
+          '以下の ${item.discoveredPaths.length} 個の android/.gradle/ を削除します（削減見込み: ${formatBytes(item.sizeBytes)}）:';
+    } else if (item.type == CacheCategoryType.flutterPodsDirs) {
+      detailMessage =
+          '以下の ${item.discoveredPaths.length} 個の Pods/ ディレクトリを削除します（次回 pod install で復元・削減見込み: ${formatBytes(item.sizeBytes)}）:';
     } else if (item.type == CacheCategoryType.iosUnavailableSimulators) {
       detailMessage =
           '不要なシミュレータと古い dyld 共有キャッシュを削除します（削減見込み: ${formatBytes(item.sizeBytes)}）:';
@@ -312,6 +374,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
         return const {CacheCategoryType.iosSimulators};
       case CacheCategoryType.iosSimulators:
         return const {CacheCategoryType.iosUnavailableSimulators};
+      case CacheCategoryType.iosSimulatorRuntimes:
+        return const {
+          CacheCategoryType.iosUnavailableSimulators,
+          CacheCategoryType.iosSimulators,
+        };
       default:
         return const {};
     }
@@ -567,6 +634,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     const subcommands = {
       'simctl',
       'previews',
+      'runtime',
+      'shutdown',
       'erase',
       'delete',
       'all',
@@ -684,11 +753,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
     });
   }
 
-  Future<void> _openInFinder(String? path) async {
-    if (path == null || path.isEmpty) return;
-    final dir = Directory(path);
-    if (await dir.exists()) {
-      await Process.run('open', [path]);
+  Future<void> _openInFinder(CacheItem item) async {
+    final targetPath = item.targetPath;
+    if (targetPath != null && targetPath.isNotEmpty) {
+      if (await Directory(targetPath).exists()) {
+        await Process.run('open', [targetPath]);
+        return;
+      }
+    }
+
+    for (final candidate in item.discoveredPaths) {
+      if (await Directory(candidate).exists()) {
+        await Process.run('open', [candidate]);
+        return;
+      }
+      if (await File(candidate).exists()) {
+        final parent = p.dirname(candidate);
+        if (await Directory(parent).exists()) {
+          await Process.run('open', [parent]);
+          return;
+        }
+      }
     }
   }
 
@@ -1312,8 +1397,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           ),
                         ),
                         _buildImpactBadge(item.impactLevel),
-                        if (item.type ==
-                            CacheCategoryType.flutterBuildDirs)
+                        if (_isProjectScopedCategory(item.type))
                           OutlinedButton.icon(
                             onPressed:
                                 (_isAnyScanning || _isAnyCleaning)
@@ -1366,12 +1450,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        if (item.exists && item.targetPath != null) ...[
+                        if (item.exists &&
+                            (item.targetPath != null ||
+                                item.discoveredPaths.isNotEmpty)) ...[
                           const SizedBox(width: 6),
                           Tooltip(
                             message: 'Finder で開く',
                             child: InkWell(
-                              onTap: () => _openInFinder(item.targetPath),
+                              onTap: () => _openInFinder(item),
                               borderRadius: BorderRadius.circular(4),
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(

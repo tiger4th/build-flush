@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
@@ -23,9 +24,35 @@ class ScanResult {
 
 /// Mac 開発者キャッシュのスキャン・削除を担当するサービス
 class CacheCleanerService {
-  CacheCleanerService() : homePath = Platform.environment['HOME'] ?? '';
+  CacheCleanerService({
+    String? homePath,
+    String? androidSdkPath,
+    this._isAndroidEmulatorRunning,
+  })  : homePath = homePath ?? Platform.environment['HOME'] ?? '',
+        _customAndroidSdkPath = androidSdkPath;
 
   final String homePath;
+  final String? _customAndroidSdkPath;
+  final Future<bool> Function()? _isAndroidEmulatorRunning;
+
+  /// Android SDK のルートパスを解決
+  String get androidSdkPath {
+    final custom = _customAndroidSdkPath;
+    if (custom != null && custom.isNotEmpty) {
+      return custom;
+    }
+
+    for (final key in const ['ANDROID_HOME', 'ANDROID_SDK_ROOT']) {
+      final envPath = Platform.environment[key];
+      if (envPath != null && envPath.isNotEmpty) {
+        if (Directory(envPath).existsSync()) {
+          return envPath;
+        }
+      }
+    }
+
+    return p.join(homePath, 'Library/Android/sdk');
+  }
 
   /// デフォルトの Flutter プロジェクト検索ルート（~/git があれば優先）
   String get defaultProjectsRoot {
@@ -36,9 +63,10 @@ class CacheCleanerService {
     return homePath;
   }
 
-  /// 初期のキャッシュ項目一覧を生成（推奨度順・全18項目）
+  /// 初期のキャッシュ項目一覧を生成（推奨度順・全28項目）
   List<CacheItem> createInitialItems({String? customProjectsRoot}) {
     final projectsRoot = customProjectsRoot ?? defaultProjectsRoot;
+    final resolvedAndroidSdkPath = androidSdkPath;
     return [
       // 🟢 推奨・再生成なし
       CacheItem(
@@ -72,10 +100,20 @@ class CacheCleanerService {
         impactLevel: CleanupImpactLevel.recommended,
       ),
       CacheItem(
+        type: CacheCategoryType.gradleDaemonLogs,
+        title: 'Gradle Daemon ログ（古いバージョン）',
+        subtitle: '過去の Gradle デーモン実行ログ（最新 1 バージョンは自動で保護）',
+        commandOrPathHint: '~/.gradle/daemon',
+        targetPath: p.join(homePath, '.gradle/daemon'),
+        icon: CupertinoIcons.doc_plaintext,
+        impactLevel: CleanupImpactLevel.recommended,
+      ),
+      CacheItem(
         type: CacheCategoryType.androidStudioCache,
-        title: 'Android Studio 古いキャッシュ',
-        subtitle: '過去の Android Studio バージョンのキャッシュ（最新 1 バージョンは自動で保護）',
-        commandOrPathHint: '~/Library/Caches/Google/AndroidStudio*',
+        title: 'Android Studio 古いキャッシュ・ログ',
+        subtitle: '過去の Android Studio バージョンのキャッシュとログ（最新 1 バージョンは自動で保護）',
+        commandOrPathHint:
+            '~/Library/Caches/Google/AndroidStudio*, ~/Library/Logs/Google/AndroidStudio*',
         targetPath: p.join(homePath, 'Library/Caches/Google'),
         icon: CupertinoIcons.wrench_fill,
         impactLevel: CleanupImpactLevel.recommended,
@@ -91,6 +129,17 @@ class CacheCleanerService {
           'Library/Caches/com.apple.dt.XCode/DocumentationCache',
         ),
         icon: CupertinoIcons.book_fill,
+        impactLevel: CleanupImpactLevel.recommended,
+      ),
+      CacheItem(
+        type: CacheCategoryType.xcodeLogs,
+        title: 'Xcode / CoreSimulator ログ',
+        subtitle: '実機デバッグのクラッシュログやシミュレータ診断ログ',
+        commandOrPathHint:
+            '~/Library/Developer/Xcode/iOS Device Logs, ~/Library/Logs/CoreSimulator',
+        targetPath:
+            p.join(homePath, 'Library/Developer/Xcode/iOS Device Logs'),
+        icon: CupertinoIcons.doc_text_fill,
         impactLevel: CleanupImpactLevel.recommended,
       ),
       CacheItem(
@@ -124,6 +173,39 @@ class CacheCleanerService {
           'Library/Developer/Xcode/UserData/Previews/Simulator Devices',
         ),
         icon: CupertinoIcons.wand_stars,
+        impactLevel: CleanupImpactLevel.rebuildNeeded,
+      ),
+      CacheItem(
+        type: CacheCategoryType.androidBuildCache,
+        title: 'Android ビルドキャッシュ',
+        subtitle: '~/.android 配下のビルドキャッシュ（keystore・AVD 本体は対象外）',
+        commandOrPathHint: '~/.android/cache, ~/.android/build-cache',
+        targetPath: p.join(homePath, '.android/cache'),
+        icon: CupertinoIcons.bolt_fill,
+        impactLevel: CleanupImpactLevel.rebuildNeeded,
+      ),
+      CacheItem(
+        type: CacheCategoryType.flutterDartToolBuild,
+        title: 'Flutter プロジェクトの .dart_tool/build/',
+        subtitle: '指定フォルダ配下の build_runner 生成キャッシュ（package_config.json は保護）',
+        commandOrPathHint: p.join(
+          _shortenHome(projectsRoot),
+          '**/.dart_tool/build',
+        ),
+        targetPath: projectsRoot,
+        icon: CupertinoIcons.wrench,
+        impactLevel: CleanupImpactLevel.rebuildNeeded,
+      ),
+      CacheItem(
+        type: CacheCategoryType.flutterAndroidGradleDirs,
+        title: 'Flutter プロジェクトの android/.gradle/',
+        subtitle: '指定フォルダ配下の各プロジェクト固有の Android Gradle キャッシュ',
+        commandOrPathHint: p.join(
+          _shortenHome(projectsRoot),
+          '**/android/.gradle',
+        ),
+        targetPath: projectsRoot,
+        icon: CupertinoIcons.gear_alt,
         impactLevel: CleanupImpactLevel.rebuildNeeded,
       ),
 
@@ -198,6 +280,18 @@ class CacheCleanerService {
         impactLevel: CleanupImpactLevel.caution,
       ),
       CacheItem(
+        type: CacheCategoryType.flutterPodsDirs,
+        title: 'Flutter プロジェクトの ios/Pods・macos/Pods',
+        subtitle: '指定フォルダ配下の Pods/ を一括検索・削除（次回 pod install で復元）',
+        commandOrPathHint: p.join(
+          _shortenHome(projectsRoot),
+          '**/{ios,macos}/Pods',
+        ),
+        targetPath: projectsRoot,
+        icon: CupertinoIcons.cube_box,
+        impactLevel: CleanupImpactLevel.caution,
+      ),
+      CacheItem(
         type: CacheCategoryType.fvmVersions,
         title: 'FVM（古い Flutter SDK バージョン）',
         subtitle: '~/fvm/versions 内の過去 SDK バージョン（最新 1 件および default は自動で保護）',
@@ -216,6 +310,15 @@ class CacheCleanerService {
         impactLevel: CleanupImpactLevel.caution,
       ),
       CacheItem(
+        type: CacheCategoryType.iosSimulatorRuntimes,
+        title: 'iOS シミュレータランタイム（古い OS イメージ）',
+        subtitle: '古いシミュレータ OS ランタイムを削除（各プラットフォーム最新 1 件・バンドル分は保護）',
+        commandOrPathHint: 'xcrun simctl runtime list / delete',
+        targetPath: null,
+        icon: CupertinoIcons.tray_2_fill,
+        impactLevel: CleanupImpactLevel.caution,
+      ),
+      CacheItem(
         type: CacheCategoryType.iosSimulators,
         title: 'iOS シミュレータのキャッシュ・データ',
         subtitle: '全シミュレータを工場出荷状態にリセット (xcrun simctl erase all)',
@@ -223,6 +326,39 @@ class CacheCleanerService {
             'xcrun simctl erase all (~/Library/Developer/CoreSimulator/Devices)',
         targetPath:
             p.join(homePath, 'Library/Developer/CoreSimulator/Devices'),
+        icon: CupertinoIcons.device_phone_portrait,
+        impactLevel: CleanupImpactLevel.caution,
+      ),
+      CacheItem(
+        type: CacheCategoryType.androidSdkNdk,
+        title: 'Android SDK 古い NDK バージョン',
+        subtitle: '過去の NDK バージョンを削除（最新 1 件は保護・案件によっては再取得が発生）',
+        commandOrPathHint: p.join(
+          _shortenHome(resolvedAndroidSdkPath),
+          'ndk/*',
+        ),
+        targetPath: p.join(resolvedAndroidSdkPath, 'ndk'),
+        icon: CupertinoIcons.hammer,
+        impactLevel: CleanupImpactLevel.caution,
+      ),
+      CacheItem(
+        type: CacheCategoryType.androidSdkSystemImages,
+        title: 'Android SDK 未使用システムイメージ',
+        subtitle: '既存 AVD から参照されていないシステムイメージのみを削除（使用中イメージは保護）',
+        commandOrPathHint: p.join(
+          _shortenHome(resolvedAndroidSdkPath),
+          'system-images/*',
+        ),
+        targetPath: p.join(resolvedAndroidSdkPath, 'system-images'),
+        icon: CupertinoIcons.square_stack_3d_up_fill,
+        impactLevel: CleanupImpactLevel.caution,
+      ),
+      CacheItem(
+        type: CacheCategoryType.androidAvdCache,
+        title: 'Android エミュレータ (AVD) スナップショット・キャッシュ',
+        subtitle: 'AVD 内の snapshots・cache.img のみ削除（エミュレータ本体・アプリデータは保護）',
+        commandOrPathHint: '~/.android/avd/*.avd/{snapshots, cache.img*}',
+        targetPath: p.join(homePath, '.android/avd'),
         icon: CupertinoIcons.device_phone_portrait,
         impactLevel: CleanupImpactLevel.caution,
       ),
@@ -248,6 +384,24 @@ class CacheCleanerService {
   List<String> get _xcodeDocCacheCandidatePaths => [
         p.join(homePath, 'Library/Caches/com.apple.dt.XCode/DocumentationCache'),
         p.join(homePath, 'Library/Developer/Xcode/DocumentationCache'),
+      ];
+
+  /// Xcode / CoreSimulator ログの候補ディレクトリ一覧
+  List<String> get _xcodeLogsCandidatePaths => [
+        p.join(homePath, 'Library/Developer/Xcode/iOS Device Logs'),
+        p.join(homePath, 'Library/Logs/CoreSimulator'),
+      ];
+
+  /// Android ビルドキャッシュの候補ディレクトリ一覧（keystore・AVD 本体は含めない）
+  List<String> get _androidBuildCacheCandidatePaths => [
+        p.join(homePath, '.android/cache'),
+        p.join(homePath, '.android/build-cache'),
+      ];
+
+  /// Android Studio キャッシュ・ログの親ディレクトリ一覧
+  List<String> get _androidStudioCandidateParents => [
+        p.join(homePath, 'Library/Caches/Google'),
+        p.join(homePath, 'Library/Logs/Google'),
       ];
 
   /// Mac 本体のストレージ使用状況を `df -k /` で取得
@@ -282,19 +436,73 @@ class CacheCleanerService {
       if (targetPath == null || targetPath.isEmpty) {
         return const ScanResult(sizeBytes: 0, exists: false);
       }
-      return _scanFlutterBuildDirectories(targetPath);
+      return _scanFlutterProjectSubdirs(
+        targetPath,
+        relativeSubpaths: const ['build'],
+        label: 'build/',
+      );
+    }
+
+    if (item.type == CacheCategoryType.flutterDartToolBuild) {
+      final targetPath = item.targetPath;
+      if (targetPath == null || targetPath.isEmpty) {
+        return const ScanResult(sizeBytes: 0, exists: false);
+      }
+      return _scanFlutterProjectSubdirs(
+        targetPath,
+        relativeSubpaths: const ['.dart_tool/build'],
+        label: '.dart_tool/build/',
+      );
+    }
+
+    if (item.type == CacheCategoryType.flutterAndroidGradleDirs) {
+      final targetPath = item.targetPath;
+      if (targetPath == null || targetPath.isEmpty) {
+        return const ScanResult(sizeBytes: 0, exists: false);
+      }
+      return _scanFlutterProjectSubdirs(
+        targetPath,
+        relativeSubpaths: const ['android/.gradle'],
+        label: 'android/.gradle/',
+      );
+    }
+
+    if (item.type == CacheCategoryType.flutterPodsDirs) {
+      final targetPath = item.targetPath;
+      if (targetPath == null || targetPath.isEmpty) {
+        return const ScanResult(sizeBytes: 0, exists: false);
+      }
+      return _scanFlutterProjectSubdirs(
+        targetPath,
+        relativeSubpaths: const ['ios/Pods', 'macos/Pods'],
+        label: 'Pods/',
+      );
     }
 
     if (item.type == CacheCategoryType.nodePackageCache) {
       return _scanMultipleDirectories(_nodeCacheCandidatePaths);
     }
 
+    if (item.type == CacheCategoryType.xcodeLogs) {
+      return _scanMultipleDirectories(_xcodeLogsCandidatePaths);
+    }
+
+    if (item.type == CacheCategoryType.androidBuildCache) {
+      return _scanMultipleDirectories(_androidBuildCacheCandidatePaths);
+    }
+
     if (item.type == CacheCategoryType.iosUnavailableSimulators) {
       return _scanUnavailableSimulatorsAndCache(item.targetPath);
     }
 
+    if (item.type == CacheCategoryType.iosSimulatorRuntimes) {
+      return _scanSimulatorRuntimes();
+    }
+
     if (item.type == CacheCategoryType.iosDeviceSupport ||
-        item.type == CacheCategoryType.gradleWrapperDists) {
+        item.type == CacheCategoryType.gradleWrapperDists ||
+        item.type == CacheCategoryType.gradleDaemonLogs ||
+        item.type == CacheCategoryType.androidSdkNdk) {
       final targetPath = item.targetPath;
       if (targetPath == null || targetPath.isEmpty) {
         return const ScanResult(sizeBytes: 0, exists: false);
@@ -306,15 +514,27 @@ class CacheCleanerService {
     }
 
     if (item.type == CacheCategoryType.androidStudioCache) {
-      final targetPath = item.targetPath;
-      if (targetPath == null || targetPath.isEmpty) {
-        return const ScanResult(sizeBytes: 0, exists: false);
-      }
-      return _scanAndroidStudioCachesKeepLatest(targetPath);
+      return _scanAndroidStudioCachesKeepLatest();
     }
 
     if (item.type == CacheCategoryType.xcodeDocumentationCache) {
       return _scanXcodeDocumentationCachesKeepLatest();
+    }
+
+    if (item.type == CacheCategoryType.androidSdkSystemImages) {
+      final targetPath = item.targetPath;
+      if (targetPath == null || targetPath.isEmpty) {
+        return const ScanResult(sizeBytes: 0, exists: false);
+      }
+      return _scanUnusedAndroidSystemImages(targetPath);
+    }
+
+    if (item.type == CacheCategoryType.androidAvdCache) {
+      final targetPath = item.targetPath;
+      if (targetPath == null || targetPath.isEmpty) {
+        return const ScanResult(sizeBytes: 0, exists: false);
+      }
+      return _scanAndroidAvdCaches(targetPath);
     }
 
     if (item.type == CacheCategoryType.fvmVersions) {
@@ -501,8 +721,144 @@ class CacheCleanerService {
     return Isolate.run(() => _calculateSizeInIsolate(dirPath));
   }
 
-  /// Isolate 上で指定フォルダ配下の Flutter プロジェクトの `build/` を探索しサイズ計測
-  Future<ScanResult> _scanFlutterBuildDirectories(String rootPath) async {
+  /// `xcrun simctl runtime list -j` の JSON 出力から削除可能な古いランタイムを抽出
+  static ({
+    List<String> deletableIds,
+    int totalBytes,
+    List<String> protectedLabels,
+  }) parseDeletableSimulatorRuntimes(String jsonOutput) {
+    final decoded = jsonDecode(jsonOutput);
+    if (decoded is! Map<String, dynamic>) {
+      return (
+        deletableIds: const [],
+        totalBytes: 0,
+        protectedLabels: const [],
+      );
+    }
+
+    final grouped = <String, List<MapEntry<String, Map<String, dynamic>>>>{};
+    for (final entry in decoded.entries) {
+      final value = entry.value;
+      if (value is! Map<String, dynamic>) continue;
+
+      final platformId = value['platformIdentifier'] as String?;
+      final runtimeId = value['runtimeIdentifier'] as String?;
+      final platformKey = (platformId != null && platformId.isNotEmpty)
+          ? platformId
+          : (runtimeId != null && runtimeId.isNotEmpty)
+              ? runtimeId.split('.').take(4).join('.')
+              : 'unknown';
+
+      grouped.putIfAbsent(platformKey, () => []).add(MapEntry(entry.key, value));
+    }
+
+    final deletableIds = <String>[];
+    final protectedLabels = <String>[];
+    int totalBytes = 0;
+
+    for (final group in grouped.values) {
+      group.sort((a, b) {
+        final aVersion = a.value['version']?.toString() ?? '';
+        final bVersion = b.value['version']?.toString() ?? '';
+        final vCmp = _compareVersionStrings(bVersion, aVersion);
+        if (vCmp != 0) return vCmp;
+        final aBuild = a.value['build']?.toString() ?? '';
+        final bBuild = b.value['build']?.toString() ?? '';
+        return _compareVersionStrings(bBuild, aBuild);
+      });
+
+      for (int i = 0; i < group.length; i++) {
+        final entry = group[i];
+        final data = entry.value;
+        final id = (data['identifier'] as String?)?.isNotEmpty == true
+            ? data['identifier'] as String
+            : entry.key;
+        final kind = (data['kind'] as String?)?.toLowerCase() ?? '';
+        final isBundled = kind.contains('bundled');
+        final isDeletable = data['deletable'] == true;
+        final version = data['version']?.toString() ?? '';
+        final platformLabel =
+            (data['platformIdentifier'] as String?)?.split('.').last ?? '';
+        final displayLabel =
+            [platformLabel, version].where((s) => s.isNotEmpty).join(' ');
+
+        if (i == 0 || isBundled || !isDeletable) {
+          if (displayLabel.isNotEmpty) {
+            protectedLabels.add(displayLabel);
+          } else {
+            protectedLabels.add(id);
+          }
+          continue;
+        }
+
+        deletableIds.add(id);
+        final size = data['sizeBytes'];
+        if (size is num && size > 0) {
+          totalBytes += size.toInt();
+        }
+      }
+    }
+
+    return (
+      deletableIds: deletableIds,
+      totalBytes: totalBytes,
+      protectedLabels: protectedLabels,
+    );
+  }
+
+  /// 古い iOS シミュレータランタイムをスキャン（各プラットフォーム最新 1 件・バンドル分は保護）
+  Future<ScanResult> _scanSimulatorRuntimes() async {
+    try {
+      final res = await _runCommandWithUserPath(
+        'xcrun',
+        ['simctl', 'runtime', 'list', '-j'],
+      );
+      if (res.exitCode != 0) {
+        return const ScanResult(
+          sizeBytes: 0,
+          exists: false,
+          statusMessage: 'ランタイム情報を取得できませんでした',
+        );
+      }
+
+      final parsed = parseDeletableSimulatorRuntimes(res.stdout as String);
+      if (parsed.deletableIds.isEmpty) {
+        final protectedText = parsed.protectedLabels.isNotEmpty
+            ? '（保護対象: ${parsed.protectedLabels.join(', ')}）'
+            : '';
+        return ScanResult(
+          sizeBytes: 0,
+          exists: true,
+          discoveredPaths: const [],
+          statusMessage: '削除可能な古いランタイムはありません$protectedText',
+        );
+      }
+
+      final protectedText = parsed.protectedLabels.isNotEmpty
+          ? '保護: ${parsed.protectedLabels.join(', ')}・'
+          : '';
+      return ScanResult(
+        sizeBytes: parsed.totalBytes,
+        exists: true,
+        discoveredPaths: parsed.deletableIds,
+        statusMessage:
+            '$protectedText古いランタイム ${parsed.deletableIds.length} 件が削除対象',
+      );
+    } catch (_) {
+      return const ScanResult(
+        sizeBytes: 0,
+        exists: false,
+        statusMessage: 'ランタイム情報を取得できませんでした',
+      );
+    }
+  }
+
+  /// Isolate 上で指定フォルダ配下の Flutter プロジェクトの対象サブディレクトリを探索しサイズ計測
+  Future<ScanResult> _scanFlutterProjectSubdirs(
+    String rootPath, {
+    required List<String> relativeSubpaths,
+    required String label,
+  }) async {
     final rootDir = Directory(rootPath);
     if (!await rootDir.exists()) {
       return const ScanResult(
@@ -512,29 +868,29 @@ class CacheCleanerService {
       );
     }
 
-    final buildDirs = await Isolate.run(
-      () => _findFlutterBuildDirsInIsolate(rootPath),
+    final foundDirs = await Isolate.run(
+      () => _findFlutterProjectSubdirsInIsolate(rootPath, relativeSubpaths),
     );
 
-    if (buildDirs.isEmpty) {
-      return const ScanResult(
+    if (foundDirs.isEmpty) {
+      return ScanResult(
         sizeBytes: 0,
         exists: true,
-        discoveredPaths: [],
-        statusMessage: '対象の build/ フォルダは見つかりませんでした',
+        discoveredPaths: const [],
+        statusMessage: '対象の $label フォルダは見つかりませんでした',
       );
     }
 
     int totalBytes = 0;
-    for (final dir in buildDirs) {
+    for (final dir in foundDirs) {
       totalBytes += await _computeDirectorySize(dir);
     }
 
     return ScanResult(
       sizeBytes: totalBytes,
       exists: true,
-      discoveredPaths: buildDirs,
-      statusMessage: '${buildDirs.length} 個のプロジェクトの build/ を検出',
+      discoveredPaths: foundDirs,
+      statusMessage: '${foundDirs.length} 個の $label を検出',
     );
   }
 
@@ -612,12 +968,50 @@ class CacheCleanerService {
     );
   }
 
-  /// `~/Library/Caches/Google/AndroidStudio*` のうち最新 1 バージョンを保護して古いものを検出
-  Future<ScanResult> _scanAndroidStudioCachesKeepLatest(
-    String googleCachePath,
-  ) async {
-    final dir = Directory(googleCachePath);
-    if (!await dir.exists()) {
+  /// `~/Library/Caches/Google/AndroidStudio*` および `~/Library/Logs/Google/AndroidStudio*`
+  /// のそれぞれで最新 1 バージョンを保護して古いものを検出
+  Future<ScanResult> _scanAndroidStudioCachesKeepLatest() async {
+    bool anyExists = false;
+    bool foundAnyStudioDir = false;
+    final protectedLabels = <String>[];
+    final olderPaths = <String>[];
+
+    for (final parentPath in _androidStudioCandidateParents) {
+      final dir = Directory(parentPath);
+      if (!await dir.exists()) continue;
+      anyExists = true;
+
+      final studioDirs = <Directory>[];
+      await for (final entity in dir.list(followLinks: false)) {
+        if (entity is Directory &&
+            p.basename(entity.path).startsWith('AndroidStudio')) {
+          studioDirs.add(entity);
+        }
+      }
+
+      if (studioDirs.isEmpty) continue;
+      foundAnyStudioDir = true;
+
+      studioDirs.sort((a, b) {
+        final cmp = _compareVersionStrings(
+          p.basename(b.path),
+          p.basename(a.path),
+        );
+        if (cmp != 0) return cmp;
+        return b.statSync().modified.compareTo(a.statSync().modified);
+      });
+
+      final latestName = p.basename(studioDirs.first.path);
+      final categoryLabel =
+          parentPath.contains('/Logs/') ? 'ログ' : 'キャッシュ';
+      protectedLabels.add('$categoryLabel: $latestName');
+
+      for (final oldDir in studioDirs.skip(1)) {
+        olderPaths.add(oldDir.path);
+      }
+    }
+
+    if (!anyExists) {
       return const ScanResult(
         sizeBytes: 0,
         exists: false,
@@ -625,43 +1019,25 @@ class CacheCleanerService {
       );
     }
 
-    final studioDirs = <Directory>[];
-    await for (final entity in dir.list(followLinks: false)) {
-      if (entity is Directory &&
-          p.basename(entity.path).startsWith('AndroidStudio')) {
-        studioDirs.add(entity);
-      }
-    }
-
-    if (studioDirs.isEmpty) {
+    if (!foundAnyStudioDir) {
       return const ScanResult(
         sizeBytes: 0,
         exists: true,
         discoveredPaths: [],
-        statusMessage: 'Android Studio のキャッシュは見つかりませんでした',
+        statusMessage: 'Android Studio のキャッシュ・ログは見つかりませんでした',
       );
     }
 
-    studioDirs.sort((a, b) {
-      final cmp = _compareVersionStrings(
-        p.basename(b.path),
-        p.basename(a.path),
-      );
-      if (cmp != 0) return cmp;
-      return b.statSync().modified.compareTo(a.statSync().modified);
-    });
-
-    final latestName = p.basename(studioDirs.first.path);
-    if (studioDirs.length == 1) {
+    if (olderPaths.isEmpty) {
       return ScanResult(
         sizeBytes: 0,
         exists: true,
         discoveredPaths: const [],
-        statusMessage: '最新 ($latestName) のみ存在するため保護されています',
+        statusMessage:
+            '最新 (${protectedLabels.join(', ')}) のみ存在するため保護されています',
       );
     }
 
-    final olderPaths = studioDirs.skip(1).map((d) => d.path).toList();
     int totalBytes = 0;
     for (final oldPath in olderPaths) {
       totalBytes += await _computeDirectorySize(oldPath);
@@ -672,7 +1048,191 @@ class CacheCleanerService {
       exists: true,
       discoveredPaths: olderPaths,
       statusMessage:
-          '最新 ($latestName) を保護・古い ${olderPaths.length} 件が削除対象',
+          '最新 (${protectedLabels.join(', ')}) を保護・古い ${olderPaths.length} 件が削除対象',
+    );
+  }
+
+  /// 既存 AVD (`~/.android/avd/*.avd/config.ini`) から参照されていない Android システムイメージを検出
+  Future<ScanResult> _scanUnusedAndroidSystemImages(
+    String systemImagesRoot,
+  ) async {
+    final imagesDir = Directory(systemImagesRoot);
+    if (!await imagesDir.exists()) {
+      return const ScanResult(
+        sizeBytes: 0,
+        exists: false,
+        statusMessage: 'ディレクトリが存在しません',
+      );
+    }
+
+    final usedImagePaths = <String>{};
+    final avdRoot = Directory(p.join(homePath, '.android/avd'));
+    if (await avdRoot.exists()) {
+      final sysdirRegex = RegExp(r'^image\.sysdir\.\d+\s*=\s*(.+)$');
+      await for (final entity in avdRoot.list(followLinks: false)) {
+        if (entity is Directory && entity.path.endsWith('.avd')) {
+          final configFile = File(p.join(entity.path, 'config.ini'));
+          if (!await configFile.exists()) continue;
+          try {
+            final lines = await configFile.readAsLines();
+            for (final rawLine in lines) {
+              final line = rawLine.trim();
+              final match = sysdirRegex.firstMatch(line);
+              if (match != null) {
+                var relPath = match.group(1)!.trim().replaceAll('\\', '/');
+                relPath = relPath.replaceAll(RegExp(r'^/+|/+$'), '');
+                if (relPath.isNotEmpty) {
+                  usedImagePaths.add(
+                    p.normalize(p.join(androidSdkPath, relPath)),
+                  );
+                }
+              }
+            }
+          } catch (_) {
+            // 安全優先: 既存 AVD 設定の読み取りに失敗した場合は削除対象を出さずに保護
+            return const ScanResult(
+              sizeBytes: 0,
+              exists: true,
+              discoveredPaths: [],
+              statusMessage: 'AVD 設定の読み取りに失敗したため保護しました',
+            );
+          }
+        }
+      }
+    }
+
+    final allImageDirs = <Directory>[];
+    void walk(Directory current, int depth) {
+      if (depth > 4) return;
+      List<FileSystemEntity> children;
+      try {
+        children = current.listSync(followLinks: false);
+      } catch (_) {
+        return;
+      }
+
+      bool isImageDir = false;
+      final subDirs = <Directory>[];
+      for (final child in children) {
+        final base = p.basename(child.path);
+        if (child is File && base == 'source.properties') {
+          isImageDir = true;
+        } else if (child is Directory && !base.startsWith('.')) {
+          subDirs.add(child);
+        }
+      }
+
+      if (isImageDir) {
+        allImageDirs.add(current);
+        return;
+      }
+
+      for (final sub in subDirs) {
+        walk(sub, depth + 1);
+      }
+    }
+
+    walk(imagesDir, 0);
+
+    if (allImageDirs.isEmpty) {
+      return const ScanResult(
+        sizeBytes: 0,
+        exists: true,
+        discoveredPaths: [],
+        statusMessage: 'システムイメージは見つかりませんでした',
+      );
+    }
+
+    final unusedPaths = <String>[];
+    int usedCount = 0;
+    for (final dir in allImageDirs) {
+      final normalized = p.normalize(dir.path);
+      if (usedImagePaths.contains(normalized)) {
+        usedCount++;
+      } else {
+        unusedPaths.add(dir.path);
+      }
+    }
+
+    if (unusedPaths.isEmpty) {
+      return ScanResult(
+        sizeBytes: 0,
+        exists: true,
+        discoveredPaths: const [],
+        statusMessage: 'すべてのシステムイメージ（$usedCount 件）が AVD で使用中またはクリーンです',
+      );
+    }
+
+    int totalBytes = 0;
+    for (final unused in unusedPaths) {
+      totalBytes += await _computeDirectorySize(unused);
+    }
+
+    return ScanResult(
+      sizeBytes: totalBytes,
+      exists: true,
+      discoveredPaths: unusedPaths,
+      statusMessage: 'AVD 使用中 $usedCount 件を保護・未使用 ${unusedPaths.length} 件が削除対象',
+    );
+  }
+
+  /// `~/.android/avd/*.avd` 内の `snapshots` および `cache.img*` のみをスキャン（本体・アプリデータは保護）
+  Future<ScanResult> _scanAndroidAvdCaches(String avdRootPath) async {
+    final avdRoot = Directory(avdRootPath);
+    if (!await avdRoot.exists()) {
+      return const ScanResult(
+        sizeBytes: 0,
+        exists: false,
+        statusMessage: 'ディレクトリが存在しません',
+      );
+    }
+
+    final targetPaths = <String>[];
+    int totalBytes = 0;
+    int avdCount = 0;
+
+    await for (final entity in avdRoot.list(followLinks: false)) {
+      if (entity is Directory && entity.path.endsWith('.avd')) {
+        avdCount++;
+        final snapshotsDir = Directory(p.join(entity.path, 'snapshots'));
+        if (await snapshotsDir.exists()) {
+          targetPaths.add(snapshotsDir.path);
+          totalBytes += await _computeDirectorySize(snapshotsDir.path);
+        }
+
+        for (final fileName in const ['cache.img', 'cache.img.qcow2']) {
+          final cacheFile = File(p.join(entity.path, fileName));
+          if (await cacheFile.exists()) {
+            targetPaths.add(cacheFile.path);
+            totalBytes += await cacheFile.length();
+          }
+        }
+      }
+    }
+
+    if (avdCount == 0) {
+      return const ScanResult(
+        sizeBytes: 0,
+        exists: true,
+        discoveredPaths: [],
+        statusMessage: 'AVD は見つかりませんでした',
+      );
+    }
+
+    if (targetPaths.isEmpty) {
+      return const ScanResult(
+        sizeBytes: 0,
+        exists: true,
+        discoveredPaths: [],
+        statusMessage: 'クリーンな状態です',
+      );
+    }
+
+    return ScanResult(
+      sizeBytes: totalBytes,
+      exists: true,
+      discoveredPaths: targetPaths,
+      statusMessage: '$avdCount 台の AVD から ${targetPaths.length} 件のスナップショット・キャッシュを検出',
     );
   }
 
@@ -892,7 +1452,7 @@ class CacheCleanerService {
   }
 
   /// 文字列中の数値トークン（例: `17.5.1` や `gradle-8.10.2-all`）を自然順比較
-  int _compareVersionStrings(String a, String b) {
+  static int _compareVersionStrings(String a, String b) {
     final numRegex = RegExp(r'\d+');
     final aNums =
         numRegex.allMatches(a).map((m) => int.parse(m.group(0)!)).toList();
@@ -935,10 +1495,12 @@ class CacheCleanerService {
 
       case CacheCategoryType.iosDeviceSupport:
       case CacheCategoryType.gradleWrapperDists:
+      case CacheCategoryType.gradleDaemonLogs:
       case CacheCategoryType.androidStudioCache:
       case CacheCategoryType.xcodeDocumentationCache:
       case CacheCategoryType.fvmVersions:
       case CacheCategoryType.xcodeArchives:
+      case CacheCategoryType.androidSdkNdk:
         final dirs = item.discoveredPaths;
         int deletedCount = 0;
         for (final dirPath in dirs) {
@@ -954,6 +1516,68 @@ class CacheCleanerService {
           await _removeEmptySubdirectories(item.targetPath!);
         }
         return '最新版を保護し、古い $deletedCount 件を削除しました';
+
+      case CacheCategoryType.iosSimulatorRuntimes:
+        try {
+          await _runCommandWithUserPath('xcrun', ['simctl', 'shutdown', 'all']);
+        } catch (_) {}
+        int deletedCount = 0;
+        final errors = <String>[];
+        for (final runtimeId in item.discoveredPaths) {
+          final res = await _runCommandWithUserPath(
+            'xcrun',
+            ['simctl', 'runtime', 'delete', runtimeId],
+          );
+          if (res.exitCode == 0) {
+            deletedCount++;
+          } else {
+            final err = (res.stderr as String).trim();
+            errors.add('$runtimeId: ${err.isNotEmpty ? err : 'exit ${res.exitCode}'}');
+          }
+        }
+        if (errors.isNotEmpty) {
+          throw Exception(
+            '一部ランタイムの削除に失敗しました（成功 $deletedCount 件）: ${errors.join(' / ')}',
+          );
+        }
+        return '古いシミュレータランタイム $deletedCount 件を削除しました';
+
+      case CacheCategoryType.androidSdkSystemImages:
+        int deletedCount = 0;
+        for (final dirPath in item.discoveredPaths) {
+          final dir = Directory(dirPath);
+          if (await dir.exists()) {
+            await dir.delete(recursive: true);
+            deletedCount++;
+          }
+        }
+        if (item.targetPath != null) {
+          await _removeEmptyDirectoriesRecursively(item.targetPath!);
+        }
+        return '未使用のシステムイメージ $deletedCount 件を削除しました（使用中は保護）';
+
+      case CacheCategoryType.androidAvdCache:
+        final isRunning = await _checkAndroidEmulatorRunning();
+        if (isRunning) {
+          throw Exception(
+            'Android エミュレータが起動中です。エミュレータを終了してから再度実行してください。',
+          );
+        }
+        int deletedCount = 0;
+        for (final targetPath in item.discoveredPaths) {
+          final entityType = await FileSystemEntity.type(
+            targetPath,
+            followLinks: false,
+          );
+          if (entityType == FileSystemEntityType.directory) {
+            await Directory(targetPath).delete(recursive: true);
+            deletedCount++;
+          } else if (entityType == FileSystemEntityType.file) {
+            await File(targetPath).delete();
+            deletedCount++;
+          }
+        }
+        return 'AVD スナップショット・キャッシュ $deletedCount 件を削除しました';
 
       case CacheCategoryType.iosSimulators:
         // 起動中のシミュレータが存在すると erase all に失敗するため、事前にシャットダウン
@@ -1025,6 +1649,42 @@ class CacheCleanerService {
         }
         return '$deletedCount 個の build/ ディレクトリを削除しました';
 
+      case CacheCategoryType.flutterDartToolBuild:
+        final dirs = item.discoveredPaths;
+        int deletedCount = 0;
+        for (final dirPath in dirs) {
+          final dir = Directory(dirPath);
+          if (await dir.exists()) {
+            await dir.delete(recursive: true);
+            deletedCount++;
+          }
+        }
+        return '$deletedCount 個の .dart_tool/build/ を削除しました';
+
+      case CacheCategoryType.flutterAndroidGradleDirs:
+        final dirs = item.discoveredPaths;
+        int deletedCount = 0;
+        for (final dirPath in dirs) {
+          final dir = Directory(dirPath);
+          if (await dir.exists()) {
+            await dir.delete(recursive: true);
+            deletedCount++;
+          }
+        }
+        return '$deletedCount 個の android/.gradle/ を削除しました';
+
+      case CacheCategoryType.flutterPodsDirs:
+        final dirs = item.discoveredPaths;
+        int deletedCount = 0;
+        for (final dirPath in dirs) {
+          final dir = Directory(dirPath);
+          if (await dir.exists()) {
+            await dir.delete(recursive: true);
+            deletedCount++;
+          }
+        }
+        return '$deletedCount 個の Pods/ ディレクトリを削除しました';
+
       case CacheCategoryType.homebrewCache:
         try {
           await _runCommandWithUserPath('brew', ['cleanup', '-s']);
@@ -1034,6 +1694,24 @@ class CacheCleanerService {
           await _deleteDirectoryContents(path);
         }
         return 'Homebrew キャッシュを削除しました';
+
+      case CacheCategoryType.xcodeLogs:
+        final targets = item.discoveredPaths.isNotEmpty
+            ? item.discoveredPaths
+            : _xcodeLogsCandidatePaths;
+        for (final dirPath in targets) {
+          await _deleteDirectoryContents(dirPath);
+        }
+        return 'Xcode / CoreSimulator ログを削除しました';
+
+      case CacheCategoryType.androidBuildCache:
+        final targets = item.discoveredPaths.isNotEmpty
+            ? item.discoveredPaths
+            : _androidBuildCacheCandidatePaths;
+        for (final dirPath in targets) {
+          await _deleteDirectoryContents(dirPath);
+        }
+        return 'Android ビルドキャッシュを削除しました';
 
       case CacheCategoryType.nodePackageCache:
         final targets = item.discoveredPaths.isNotEmpty
@@ -1062,6 +1740,63 @@ class CacheCleanerService {
           }
         } catch (_) {}
       }
+    }
+  }
+
+  /// 指定ルート配下の空ディレクトリ（ルート自体は残す）を下位階層から再帰削除
+  Future<void> _removeEmptyDirectoriesRecursively(String rootPath) async {
+    final root = Directory(rootPath);
+    if (!await root.exists()) return;
+
+    Future<bool> prune(Directory dir, {required bool isRoot}) async {
+      final children = <FileSystemEntity>[];
+      try {
+        await for (final entity in dir.list(followLinks: false)) {
+          children.add(entity);
+        }
+      } catch (_) {
+        return false;
+      }
+
+      bool hasRemaining = false;
+      for (final child in children) {
+        if (p.basename(child.path).startsWith('.')) {
+          continue;
+        }
+        if (child is Directory) {
+          final removed = await prune(child, isRoot: false);
+          if (!removed) {
+            hasRemaining = true;
+          }
+        } else {
+          hasRemaining = true;
+        }
+      }
+
+      if (!isRoot && !hasRemaining) {
+        try {
+          await dir.delete(recursive: true);
+          return true;
+        } catch (_) {
+          return false;
+        }
+      }
+      return false;
+    }
+
+    await prune(root, isRoot: true);
+  }
+
+  /// Android エミュレータ (qemu-system) が起動中か判定
+  Future<bool> _checkAndroidEmulatorRunning() async {
+    if (_isAndroidEmulatorRunning != null) {
+      return _isAndroidEmulatorRunning();
+    }
+    try {
+      final res = await Process.run('pgrep', ['-f', 'qemu-system']);
+      return res.exitCode == 0;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -1129,15 +1864,18 @@ int _calculateSizeInIsolate(String dirPath) {
   return total;
 }
 
-/// Isolate 用: 指定ルート配下の Flutter プロジェクト（`pubspec.yaml` + `.dart_tool`/`.metadata` と `build/` を持つフォルダ）を検索
-List<String> _findFlutterBuildDirsInIsolate(String rootPath) {
+/// Isolate 用: 指定ルート配下の Flutter プロジェクト（`pubspec.yaml` + `.dart_tool`/`.metadata`/`pubspec.lock`）から対象サブディレクトリを検索
+List<String> _findFlutterProjectSubdirsInIsolate(
+  String rootPath,
+  List<String> relativeSubpaths,
+) {
   final rootDir = Directory(rootPath);
   if (!rootDir.existsSync()) return const [];
 
-  // 現在実行中のこのアプリ自身のバイナリが含まれる build/ フォルダは誤削除防止のため除外
+  // 現在実行中のこのアプリ自身のバイナリが含まれるプロジェクトは誤削除防止のため除外
   final runningExecutable = Platform.resolvedExecutable;
 
-  final foundBuildDirs = <String>[];
+  final foundDirs = <String>[];
   const ignoredDirNames = {
     '.git',
     '.dart_tool',
@@ -1163,7 +1901,6 @@ List<String> _findFlutterBuildDirsInIsolate(String rootPath) {
 
     bool hasPubspec = false;
     bool hasFlutterOrDartMarker = false;
-    Directory? buildDir;
     final subDirs = <Directory>[];
 
     for (final child in children) {
@@ -1177,18 +1914,23 @@ List<String> _findFlutterBuildDirsInIsolate(String rootPath) {
       } else if (child is Directory) {
         if (base == '.dart_tool') {
           hasFlutterOrDartMarker = true;
-        } else if (base == 'build') {
-          buildDir = child;
         } else if (!base.startsWith('.') && !ignoredDirNames.contains(base)) {
           subDirs.add(child);
         }
       }
     }
 
-    if (hasPubspec && hasFlutterOrDartMarker && buildDir != null) {
-      // 実行中アプリのバイナリがこの build/ 配下にある場合はスキップ
-      if (!runningExecutable.startsWith('${buildDir.path}/')) {
-        foundBuildDirs.add(buildDir.path);
+    if (hasPubspec && hasFlutterOrDartMarker) {
+      final isRunningProject = runningExecutable.startsWith(
+        '${current.path}${Platform.pathSeparator}',
+      );
+      if (!isRunningProject) {
+        for (final rel in relativeSubpaths) {
+          final target = Directory(p.join(current.path, rel));
+          if (target.existsSync()) {
+            foundDirs.add(target.path);
+          }
+        }
       }
     }
 
@@ -1198,5 +1940,5 @@ List<String> _findFlutterBuildDirsInIsolate(String rootPath) {
   }
 
   walk(rootDir, 0);
-  return foundBuildDirs;
+  return foundDirs;
 }

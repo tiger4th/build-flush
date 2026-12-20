@@ -1,0 +1,370 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:build_flush/models/cache_item.dart';
+import 'package:build_flush/services/cache_cleaner_service.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+
+void _writeSizedFile(String filePath, int bytes) {
+  final file = File(filePath);
+  file.parent.createSync(recursive: true);
+  file.writeAsBytesSync(List<int>.filled(bytes, 1));
+}
+
+CacheItem _itemByType(CacheCleanerService service, CacheCategoryType type) {
+  return service.createInitialItems().firstWhere((e) => e.type == type);
+}
+
+void main() {
+  late Directory tempHome;
+  late String fakeSdkPath;
+  late CacheCleanerService service;
+
+  setUp(() {
+    tempHome = Directory.systemTemp.createTempSync('build_flush_test_');
+    fakeSdkPath = p.join(tempHome.path, 'Library/Android/sdk');
+    service = CacheCleanerService(
+      homePath: tempHome.path,
+      androidSdkPath: fakeSdkPath,
+      isAndroidEmulatorRunning: () async => false,
+    );
+  });
+
+  tearDown(() {
+    if (tempHome.existsSync()) {
+      tempHome.deleteSync(recursive: true);
+    }
+  });
+
+  test('createInitialItems returns 28 items with all new Flutter categories',
+      () {
+    final items = service.createInitialItems();
+    expect(items.length, 28);
+    final types = items.map((e) => e.type).toSet();
+    expect(
+      types,
+      containsAll([
+        CacheCategoryType.xcodeLogs,
+        CacheCategoryType.gradleDaemonLogs,
+        CacheCategoryType.androidBuildCache,
+        CacheCategoryType.flutterDartToolBuild,
+        CacheCategoryType.flutterAndroidGradleDirs,
+        CacheCategoryType.iosSimulatorRuntimes,
+        CacheCategoryType.androidSdkNdk,
+        CacheCategoryType.androidSdkSystemImages,
+        CacheCategoryType.androidAvdCache,
+        CacheCategoryType.flutterPodsDirs,
+      ]),
+    );
+    expect(types.length, 28);
+  });
+
+  test(
+      'androidStudioCache protects latest version in both Caches and Logs and removes older versions',
+      () async {
+    final oldCache =
+        p.join(tempHome.path, 'Library/Caches/Google/AndroidStudio2024.1');
+    final newCache =
+        p.join(tempHome.path, 'Library/Caches/Google/AndroidStudio2025.2');
+    final oldLog =
+        p.join(tempHome.path, 'Library/Logs/Google/AndroidStudio2024.1');
+    final newLog =
+        p.join(tempHome.path, 'Library/Logs/Google/AndroidStudio2025.2');
+
+    _writeSizedFile(p.join(oldCache, 'cache.bin'), 2048);
+    _writeSizedFile(p.join(newCache, 'cache.bin'), 2048);
+    _writeSizedFile(p.join(oldLog, 'idea.log'), 1024);
+    _writeSizedFile(p.join(newLog, 'idea.log'), 1024);
+
+    final item = _itemByType(service, CacheCategoryType.androidStudioCache);
+    final scan = await service.scanItem(item);
+
+    expect(scan.exists, isTrue);
+    expect(scan.discoveredPaths, containsAll([oldCache, oldLog]));
+    expect(scan.discoveredPaths, isNot(contains(newCache)));
+    expect(scan.discoveredPaths, isNot(contains(newLog)));
+    expect(scan.sizeBytes, greaterThan(0));
+
+    await service.cleanItem(item.copyWith(discoveredPaths: scan.discoveredPaths));
+
+    expect(Directory(oldCache).existsSync(), isFalse);
+    expect(Directory(oldLog).existsSync(), isFalse);
+    expect(Directory(newCache).existsSync(), isTrue);
+    expect(Directory(newLog).existsSync(), isTrue);
+  });
+
+  test('xcodeLogs scans and deletes contents while keeping parent directories',
+      () async {
+    final deviceLogs =
+        p.join(tempHome.path, 'Library/Developer/Xcode/iOS Device Logs');
+    final simLogs = p.join(tempHome.path, 'Library/Logs/CoreSimulator');
+    _writeSizedFile(p.join(deviceLogs, 'crash.ips'), 1024);
+    _writeSizedFile(p.join(simLogs, 'sim.log'), 2048);
+
+    final item = _itemByType(service, CacheCategoryType.xcodeLogs);
+    final scan = await service.scanItem(item);
+
+    expect(scan.exists, isTrue);
+    expect(scan.discoveredPaths, containsAll([deviceLogs, simLogs]));
+    expect(scan.sizeBytes, greaterThan(0));
+
+    await service.cleanItem(item.copyWith(discoveredPaths: scan.discoveredPaths));
+
+    expect(Directory(deviceLogs).existsSync(), isTrue);
+    expect(Directory(simLogs).existsSync(), isTrue);
+    expect(Directory(deviceLogs).listSync(), isEmpty);
+    expect(Directory(simLogs).listSync(), isEmpty);
+  });
+
+  test('gradleDaemonLogs protects latest version and deletes older versions',
+      () async {
+    final oldDaemon = p.join(tempHome.path, '.gradle/daemon/8.10.2');
+    final newDaemon = p.join(tempHome.path, '.gradle/daemon/8.12');
+    _writeSizedFile(p.join(oldDaemon, 'daemon.out.log'), 1024);
+    _writeSizedFile(p.join(newDaemon, 'daemon.out.log'), 1024);
+
+    final item = _itemByType(service, CacheCategoryType.gradleDaemonLogs);
+    final scan = await service.scanItem(item);
+
+    expect(scan.discoveredPaths, [oldDaemon]);
+    await service.cleanItem(item.copyWith(discoveredPaths: scan.discoveredPaths));
+
+    expect(Directory(oldDaemon).existsSync(), isFalse);
+    expect(Directory(newDaemon).existsSync(), isTrue);
+  });
+
+  test('androidBuildCache clears cache dirs and preserves debug.keystore',
+      () async {
+    final cacheDir = p.join(tempHome.path, '.android/cache');
+    final buildCacheDir = p.join(tempHome.path, '.android/build-cache');
+    final keystore = p.join(tempHome.path, '.android/debug.keystore');
+    _writeSizedFile(p.join(cacheDir, 'a.bin'), 1024);
+    _writeSizedFile(p.join(buildCacheDir, 'b.bin'), 1024);
+    _writeSizedFile(keystore, 512);
+
+    final item = _itemByType(service, CacheCategoryType.androidBuildCache);
+    final scan = await service.scanItem(item);
+
+    expect(scan.discoveredPaths, containsAll([cacheDir, buildCacheDir]));
+    await service.cleanItem(item.copyWith(discoveredPaths: scan.discoveredPaths));
+
+    expect(Directory(cacheDir).listSync(), isEmpty);
+    expect(Directory(buildCacheDir).listSync(), isEmpty);
+    expect(File(keystore).existsSync(), isTrue);
+  });
+
+  test(
+      'project-scoped Flutter categories detect/clean targets and protect package_config.json',
+      () async {
+    final projectsRoot = p.join(tempHome.path, 'git');
+    final appDir = p.join(projectsRoot, 'sample_app');
+    _writeSizedFile(p.join(appDir, 'pubspec.yaml'), 64);
+    _writeSizedFile(p.join(appDir, 'pubspec.lock'), 64);
+    final pkgConfig = p.join(appDir, '.dart_tool/package_config.json');
+    _writeSizedFile(pkgConfig, 128);
+    final dartToolBuild = p.join(appDir, '.dart_tool/build');
+    _writeSizedFile(p.join(dartToolBuild, 'generated.json'), 1024);
+    final androidGradle = p.join(appDir, 'android/.gradle');
+    _writeSizedFile(p.join(androidGradle, 'cache.bin'), 1024);
+    final iosPods = p.join(appDir, 'ios/Pods');
+    final macosPods = p.join(appDir, 'macos/Pods');
+    _writeSizedFile(p.join(iosPods, 'Manifest.lock'), 1024);
+    _writeSizedFile(p.join(macosPods, 'Manifest.lock'), 1024);
+
+    final items = service.createInitialItems(customProjectsRoot: projectsRoot);
+
+    final dtItem = items
+        .firstWhere((e) => e.type == CacheCategoryType.flutterDartToolBuild);
+    final dtScan = await service.scanItem(dtItem);
+    expect(dtScan.discoveredPaths, [dartToolBuild]);
+    await service
+        .cleanItem(dtItem.copyWith(discoveredPaths: dtScan.discoveredPaths));
+    expect(Directory(dartToolBuild).existsSync(), isFalse);
+    expect(File(pkgConfig).existsSync(), isTrue);
+
+    final gradleItem = items.firstWhere(
+        (e) => e.type == CacheCategoryType.flutterAndroidGradleDirs);
+    final gradleScan = await service.scanItem(gradleItem);
+    expect(gradleScan.discoveredPaths, [androidGradle]);
+    await service.cleanItem(
+        gradleItem.copyWith(discoveredPaths: gradleScan.discoveredPaths));
+    expect(Directory(androidGradle).existsSync(), isFalse);
+
+    final podsItem =
+        items.firstWhere((e) => e.type == CacheCategoryType.flutterPodsDirs);
+    final podsScan = await service.scanItem(podsItem);
+    expect(podsScan.discoveredPaths, containsAll([iosPods, macosPods]));
+    await service
+        .cleanItem(podsItem.copyWith(discoveredPaths: podsScan.discoveredPaths));
+    expect(Directory(iosPods).existsSync(), isFalse);
+    expect(Directory(macosPods).existsSync(), isFalse);
+  });
+
+  test('androidSdkNdk protects latest NDK and removes older versions', () async {
+    final oldNdk = p.join(fakeSdkPath, 'ndk/26.1.10909125');
+    final newNdk = p.join(fakeSdkPath, 'ndk/27.0.12077973');
+    _writeSizedFile(p.join(oldNdk, 'source.properties'), 1024);
+    _writeSizedFile(p.join(newNdk, 'source.properties'), 1024);
+
+    final item = _itemByType(service, CacheCategoryType.androidSdkNdk);
+    final scan = await service.scanItem(item);
+
+    expect(scan.discoveredPaths, [oldNdk]);
+    await service.cleanItem(item.copyWith(discoveredPaths: scan.discoveredPaths));
+
+    expect(Directory(oldNdk).existsSync(), isFalse);
+    expect(Directory(newNdk).existsSync(), isTrue);
+  });
+
+  test(
+      'androidSdkSystemImages protects images referenced by AVD and prunes empty parent dirs',
+      () async {
+    final usedImage =
+        p.join(fakeSdkPath, 'system-images/android-35/google_apis/arm64-v8a');
+    final unusedImage =
+        p.join(fakeSdkPath, 'system-images/android-33/google_apis/arm64-v8a');
+    _writeSizedFile(p.join(usedImage, 'source.properties'), 1024);
+    _writeSizedFile(p.join(unusedImage, 'source.properties'), 2048);
+
+    final avdConfig =
+        p.join(tempHome.path, '.android/avd/Pixel_Test.avd/config.ini');
+    File(avdConfig)
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync(
+        'image.sysdir.1=system-images/android-35/google_apis/arm64-v8a/\n',
+      );
+
+    final item = _itemByType(service, CacheCategoryType.androidSdkSystemImages);
+    final scan = await service.scanItem(item);
+
+    expect(scan.discoveredPaths, [unusedImage]);
+    expect(scan.statusMessage, contains('使用中 1 件を保護'));
+
+    await service.cleanItem(item.copyWith(discoveredPaths: scan.discoveredPaths));
+
+    expect(Directory(usedImage).existsSync(), isTrue);
+    expect(Directory(unusedImage).existsSync(), isFalse);
+    // 空になった android-33 ディレクトリも削除され、android-35 と system-images は残る
+    expect(
+      Directory(p.join(fakeSdkPath, 'system-images/android-33')).existsSync(),
+      isFalse,
+    );
+    expect(
+      Directory(p.join(fakeSdkPath, 'system-images')).existsSync(),
+      isTrue,
+    );
+  });
+
+  test(
+      'androidAvdCache deletes only snapshots and cache.img* and preserves userdata/config',
+      () async {
+    final avdDir = p.join(tempHome.path, '.android/avd/Pixel_Test.avd');
+    final snapshotsDir = p.join(avdDir, 'snapshots');
+    final cacheImg = p.join(avdDir, 'cache.img.qcow2');
+    final userdataImg = p.join(avdDir, 'userdata-qemu.img');
+    final configIni = p.join(avdDir, 'config.ini');
+
+    _writeSizedFile(p.join(snapshotsDir, 'default_boot/ram.bin'), 2048);
+    _writeSizedFile(cacheImg, 1024);
+    _writeSizedFile(userdataImg, 4096);
+    _writeSizedFile(configIni, 128);
+
+    final item = _itemByType(service, CacheCategoryType.androidAvdCache);
+    final scan = await service.scanItem(item);
+
+    expect(scan.discoveredPaths, containsAll([snapshotsDir, cacheImg]));
+    expect(scan.discoveredPaths, isNot(contains(userdataImg)));
+    expect(scan.discoveredPaths, isNot(contains(configIni)));
+
+    await service.cleanItem(item.copyWith(discoveredPaths: scan.discoveredPaths));
+
+    expect(Directory(snapshotsDir).existsSync(), isFalse);
+    expect(File(cacheImg).existsSync(), isFalse);
+    expect(File(userdataImg).existsSync(), isTrue);
+    expect(File(configIni).existsSync(), isTrue);
+  });
+
+  test('androidAvdCache throws and deletes nothing when emulator is running',
+      () async {
+    final runningService = CacheCleanerService(
+      homePath: tempHome.path,
+      androidSdkPath: fakeSdkPath,
+      isAndroidEmulatorRunning: () async => true,
+    );
+
+    final avdDir = p.join(tempHome.path, '.android/avd/Pixel_Test.avd');
+    final cacheImg = p.join(avdDir, 'cache.img');
+    _writeSizedFile(cacheImg, 1024);
+
+    final item =
+        _itemByType(runningService, CacheCategoryType.androidAvdCache);
+    final scan = await runningService.scanItem(item);
+
+    expect(scan.discoveredPaths, [cacheImg]);
+    await expectLater(
+      runningService.cleanItem(item.copyWith(discoveredPaths: scan.discoveredPaths)),
+      throwsA(isA<Exception>()),
+    );
+    expect(File(cacheImg).existsSync(), isTrue);
+  });
+
+  test(
+      'parseDeletableSimulatorRuntimes protects latest per platform, bundled, and non-deletable runtimes',
+      () {
+    final sampleJson = jsonEncode({
+      'IOS-LATEST': {
+        'identifier': 'IOS-LATEST',
+        'platformIdentifier': 'com.apple.platform.iphonesimulator',
+        'version': '18.2',
+        'build': '22C150',
+        'kind': 'Disk Image',
+        'deletable': true,
+        'sizeBytes': 8000000000,
+      },
+      'IOS-OLD-DELETABLE': {
+        'identifier': 'IOS-OLD-DELETABLE',
+        'platformIdentifier': 'com.apple.platform.iphonesimulator',
+        'version': '17.5',
+        'build': '21F79',
+        'kind': 'Disk Image',
+        'deletable': true,
+        'sizeBytes': 7000000000,
+      },
+      'IOS-OLD-BUNDLED': {
+        'identifier': 'IOS-OLD-BUNDLED',
+        'platformIdentifier': 'com.apple.platform.iphonesimulator',
+        'version': '17.0',
+        'build': '21A328',
+        'kind': 'Bundled with Xcode',
+        'deletable': true,
+        'sizeBytes': 6000000000,
+      },
+      'IOS-OLD-LOCKED': {
+        'identifier': 'IOS-OLD-LOCKED',
+        'platformIdentifier': 'com.apple.platform.iphonesimulator',
+        'version': '16.4',
+        'build': '20E247',
+        'kind': 'Disk Image',
+        'deletable': false,
+        'sizeBytes': 5000000000,
+      },
+      'WATCH-LATEST': {
+        'identifier': 'WATCH-LATEST',
+        'platformIdentifier': 'com.apple.platform.watchsimulator',
+        'version': '11.2',
+        'build': '22S99',
+        'kind': 'Disk Image',
+        'deletable': true,
+        'sizeBytes': 3000000000,
+      },
+    });
+
+    final parsed =
+        CacheCleanerService.parseDeletableSimulatorRuntimes(sampleJson);
+    expect(parsed.deletableIds, ['IOS-OLD-DELETABLE']);
+    expect(parsed.totalBytes, 7000000000);
+    expect(parsed.protectedLabels, contains('iphonesimulator 18.2'));
+    expect(parsed.protectedLabels, contains('watchsimulator 11.2'));
+  });
+}

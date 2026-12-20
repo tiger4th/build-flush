@@ -80,10 +80,16 @@ void main() {
 
   testWidgets('Dashboard renders header, cache items, and footer',
       (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
     await tester.pumpWidget(const BuildFlushApp(autoScanOnInit: false));
 
     expect(find.text('BuildFlush'), findsOneWidget);
+    expect(find.text('クリーンアップ対象項目 (28)'), findsOneWidget);
     expect(find.text('iOS DeviceSupport（古い実機シンボルデータ）'), findsOneWidget);
+    expect(find.text('Gradle Daemon ログ（古いバージョン）'), findsOneWidget);
     expect(find.text('推奨項目のみ選択'), findsOneWidget);
     expect(find.text('🚀 選択した項目を一括クリーンアップ'), findsOneWidget);
   });
@@ -210,4 +216,57 @@ void main() {
     expect(find.text('一部ファイルが残存しています'), findsOneWidget);
     expect(find.textContaining('削除エラーが発生しました'), findsOneWidget);
   });
+
+  testWidgets(
+      'Confirm dialog for iosSimulatorRuntimes shows simctl runtime delete commands',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    const gb = 1024 * 1024 * 1024;
+    final runtimeService = _RuntimeFakeCacheCleanerService(
+      scanResults: {
+        CacheCategoryType.iosSimulatorRuntimes: const ScanResult(
+          sizeBytes: 7 * gb,
+          exists: true,
+          discoveredPaths: ['11111111-2222-3333-4444-555555555555'],
+        ),
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(home: DashboardScreen(service: runtimeService)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('削除').first);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining(
+        'xcrun simctl runtime delete 11111111-2222-3333-4444-555555555555',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('xcrun simctl shutdown all'), findsOneWidget);
+  });
+}
+
+class _RuntimeFakeCacheCleanerService extends _FakeCacheCleanerService {
+  _RuntimeFakeCacheCleanerService({required super.scanResults});
+
+  @override
+  List<CacheItem> createInitialItems({String? customProjectsRoot}) {
+    return const [
+      CacheItem(
+        type: CacheCategoryType.iosSimulatorRuntimes,
+        title: 'iOS シミュレータランタイム（古い OS イメージ）',
+        subtitle: 'テスト用ランタイム',
+        commandOrPathHint: 'xcrun simctl runtime list / delete',
+        icon: CupertinoIcons.tray_2_fill,
+        impactLevel: CleanupImpactLevel.caution,
+      ),
+    ];
+  }
 }
