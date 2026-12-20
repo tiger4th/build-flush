@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'screens/dashboard_screen.dart';
+import 'services/settings_service.dart';
 
 void main() {
   runApp(const BuildFlushApp());
@@ -10,9 +11,11 @@ class BuildFlushApp extends StatelessWidget {
   const BuildFlushApp({
     super.key,
     this.autoScanOnInit = true,
+    this.settingsService,
   });
 
   final bool autoScanOnInit;
+  final SettingsService? settingsService;
 
   @override
   Widget build(BuildContext context) {
@@ -38,7 +41,11 @@ class BuildFlushApp extends StatelessWidget {
         ),
         fontFamily: '.AppleSystemUIFont',
       ),
-      home: DashboardScreen(autoScanOnInit: autoScanOnInit),
+      home: DashboardScreen(
+        autoScanOnInit: autoScanOnInit,
+        settingsService:
+            settingsService ?? (autoScanOnInit ? SettingsService() : null),
+      ),
     );
   }
 }

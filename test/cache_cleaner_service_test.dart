@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:build_flush/models/app_settings.dart';
 import 'package:build_flush/models/cache_item.dart';
 import 'package:build_flush/services/cache_cleaner_service.dart';
+import 'package:build_flush/services/settings_service.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -633,5 +635,146 @@ void main() {
     expect(thrown, isA<Exception>());
     expect(thrown.toString(), contains('一部の削除に失敗しました'));
     expect(thrown.toString(), contains('成功 1 件 / 失敗 1 件'));
+  });
+
+  test('SettingsService saves, loads, returns defaults, and clamps values',
+      () async {
+    final settingsFile = p.join(tempHome.path, 'prefs/settings.json');
+    final settingsService = SettingsService(filePath: settingsFile);
+
+    // 未作成時はデフォルト設定
+    final initial = await settingsService.load();
+    expect(initial.projectsRootPath, isNull);
+    expect(initial.keepLatestCount, 1);
+    expect(initial.moveToTrash, isFalse);
+
+    // 保存して再読み込み
+    await settingsService.save(
+      const AppSettings(
+        projectsRootPath: '/Users/example/projects',
+        keepLatestCount: 3,
+        moveToTrash: true,
+      ),
+    );
+    final loaded = await settingsService.load();
+    expect(loaded.projectsRootPath, '/Users/example/projects');
+    expect(loaded.keepLatestCount, 3);
+    expect(loaded.moveToTrash, isTrue);
+
+    // 範囲外 keepLatestCount のクランプ
+    File(settingsFile).writeAsStringSync(
+      jsonEncode({'keepLatestCount': 99, 'moveToTrash': false}),
+    );
+    final clampedHigh = await settingsService.load();
+    expect(clampedHigh.keepLatestCount, 5);
+
+    File(settingsFile).writeAsStringSync(
+      jsonEncode({'keepLatestCount': 0}),
+    );
+    final clampedLow = await settingsService.load();
+    expect(clampedLow.keepLatestCount, 1);
+  });
+
+  test(
+      'keepLatestCount=2 protects latest 2 versions and reports discoveredPathSizes',
+      () async {
+    final ds1 = p.join(
+      tempHome.path,
+      'Library/Developer/Xcode/iOS DeviceSupport/16.4 (20E247)',
+    );
+    final ds2 = p.join(
+      tempHome.path,
+      'Library/Developer/Xcode/iOS DeviceSupport/17.5 (21F79)',
+    );
+    final ds3 = p.join(
+      tempHome.path,
+      'Library/Developer/Xcode/iOS DeviceSupport/18.0 (22A3354)',
+    );
+    _writeSizedFile(p.join(ds1, 'Symbols.bin'), 2048);
+    _writeSizedFile(p.join(ds2, 'Symbols.bin'), 1024);
+    _writeSizedFile(p.join(ds3, 'Symbols.bin'), 1024);
+
+    final item = _itemByType(service, CacheCategoryType.iosDeviceSupport);
+    final scan = await service.scanItem(item, keepLatestCount: 2);
+
+    expect(scan.discoveredPaths, [ds1]);
+    expect(scan.discoveredPathSizes[ds1], isNotNull);
+    expect(scan.discoveredPathSizes[ds1]!, greaterThan(0));
+    expect(scan.statusMessage, contains('18.0 (22A3354)'));
+    expect(scan.statusMessage, contains('17.5 (21F79)'));
+
+    final fvmOld = p.join(tempHome.path, 'fvm/versions/3.19.0');
+    final fvmMid = p.join(tempHome.path, 'fvm/versions/3.24.0');
+    final fvmNew = p.join(tempHome.path, 'fvm/versions/3.27.1');
+    _writeSizedFile(p.join(fvmOld, 'version'), 1024);
+    _writeSizedFile(p.join(fvmMid, 'version'), 1024);
+    _writeSizedFile(p.join(fvmNew, 'version'), 1024);
+
+    final fvmItem = _itemByType(service, CacheCategoryType.fvmVersions);
+    final fvmScan = await service.scanItem(fvmItem, keepLatestCount: 2);
+    expect(fvmScan.discoveredPaths, [fvmOld]);
+    expect(fvmScan.discoveredPathSizes[fvmOld]!, greaterThan(0));
+  });
+
+  test(
+      'cleanItem with moveToTrash moves targets into trash and resolves name collisions',
+      () async {
+    final trashDir = p.join(tempHome.path, 'fake_trash');
+    final trashService = CacheCleanerService(
+      homePath: tempHome.path,
+      androidSdkPath: fakeSdkPath,
+      trashPath: trashDir,
+      isAndroidEmulatorRunning: () async => false,
+    );
+
+    final existingInTrash = p.join(trashDir, 'build');
+    _writeSizedFile(p.join(existingInTrash, 'previous.bin'), 128);
+
+    final projectBuild = p.join(tempHome.path, 'git/app/build');
+    _writeSizedFile(p.join(projectBuild, 'current.bin'), 256);
+
+    final item = _itemByType(trashService, CacheCategoryType.flutterBuildDirs)
+        .copyWith(discoveredPaths: [projectBuild]);
+
+    final message = await trashService.cleanItem(item, moveToTrash: true);
+
+    expect(message, contains('ゴミ箱へ移動しました'));
+    expect(Directory(projectBuild).existsSync(), isFalse);
+    expect(Directory(existingInTrash).existsSync(), isTrue);
+
+    final trashEntries = Directory(trashDir).listSync();
+    expect(trashEntries.length, 2);
+    expect(
+      trashEntries.any(
+        (e) => File(p.join(e.path, 'current.bin')).existsSync(),
+      ),
+      isTrue,
+    );
+  });
+
+  test('parseRunningDevToolsFromPs detects dev tools accurately', () {
+    const samplePs = '''
+/usr/sbin/syslogd
+/Applications/Xcode.app/Contents/MacOS/Xcode
+/Applications/Android Studio.app/Contents/MacOS/studio
+/Library/Java/JavaVirtualMachines/temurin-17.jdk/bin/java org.gradle.launcher.daemon.bootstrap.GradleDaemon 8.10
+/Users/dev/Library/Android/sdk/emulator/qemu/darwin-aarch64/qemu-system-aarch64 -avd Pixel_8
+/Applications/Safari.app/Contents/MacOS/Safari
+''';
+    final detected = CacheCleanerService.parseRunningDevToolsFromPs(samplePs);
+    expect(
+      detected,
+      equals({
+        RunningDevTool.xcode,
+        RunningDevTool.androidStudio,
+        RunningDevTool.gradleDaemon,
+        RunningDevTool.androidEmulator,
+      }),
+    );
+
+    final empty = CacheCleanerService.parseRunningDevToolsFromPs(
+      '/Applications/Safari.app/Contents/MacOS/Safari\n',
+    );
+    expect(empty, isEmpty);
   });
 }

@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:build_flush/main.dart';
+import 'package:build_flush/models/app_settings.dart';
 import 'package:build_flush/models/cache_item.dart';
 import 'package:build_flush/screens/dashboard_screen.dart';
 import 'package:build_flush/services/cache_cleaner_service.dart';
+import 'package:build_flush/services/settings_service.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,11 +14,16 @@ class _FakeCacheCleanerService extends CacheCleanerService {
   _FakeCacheCleanerService({
     required this.scanResults,
     this.onClean,
+    this.runningTools = const {},
   });
 
   final Map<CacheCategoryType, ScanResult> scanResults;
   final Future<String> Function(CacheItem item)? onClean;
+  final Set<RunningDevTool> runningTools;
   final List<CacheCategoryType> scanHistory = [];
+
+  @override
+  Future<Set<RunningDevTool>> detectRunningDevTools() async => runningTools;
 
   @override
   Future<DiskSpaceInfo?> fetchDiskSpaceInfo() async {
@@ -55,14 +64,20 @@ class _FakeCacheCleanerService extends CacheCleanerService {
   }
 
   @override
-  Future<ScanResult> scanItem(CacheItem item) async {
+  Future<ScanResult> scanItem(
+    CacheItem item, {
+    int keepLatestCount = 1,
+  }) async {
     scanHistory.add(item.type);
     return scanResults[item.type] ??
         const ScanResult(sizeBytes: 0, exists: false);
   }
 
   @override
-  Future<String> cleanItem(CacheItem item) async {
+  Future<String> cleanItem(
+    CacheItem item, {
+    bool moveToTrash = false,
+  }) async {
     if (onClean != null) {
       return onClean!(item);
     }
@@ -471,6 +486,314 @@ void main() {
     expect(find.textContaining('クリーンアップが完了しました'), findsOneWidget);
     expect(find.textContaining('選択中:'), findsOneWidget);
   });
+
+  testWidgets('Search, impact filter, hide-zero, and size sort work properly',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    const gb = 1024 * 1024 * 1024;
+    final service = _FakeCacheCleanerService(
+      scanResults: {
+        CacheCategoryType.iosUnavailableSimulators: const ScanResult(
+          sizeBytes: 1 * gb,
+          exists: true,
+        ),
+        CacheCategoryType.iosSimulators: const ScanResult(
+          sizeBytes: 5 * gb,
+          exists: true,
+        ),
+        CacheCategoryType.homebrewCache: const ScanResult(
+          sizeBytes: 0,
+          exists: true,
+        ),
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(home: DashboardScreen(service: service)),
+    );
+    await tester.pumpAndSettle();
+
+    // 「0 MB を隠す」で 0 MB の Homebrew が隠れる
+    await tester.tap(find.text('0 MB を隠す'));
+    await tester.pumpAndSettle();
+    expect(find.text('Homebrew キャッシュ'), findsNothing);
+    expect(find.text('クリーンアップ対象項目 (2 / 3)'), findsOneWidget);
+
+    // 「サイズ順」に切り替えると 5.00 GB の項目が先頭になる
+    await tester.tap(find.text('推奨度順'));
+    await tester.pumpAndSettle();
+    expect(find.text('サイズ順'), findsOneWidget);
+    final simTop = tester.getTopLeft(find.text('iOS シミュレータのキャッシュ・データ')).dy;
+    final unavailableTop = tester
+        .getTopLeft(find.text('不要な iOS シミュレータ・古い dyld キャッシュ削除'))
+        .dy;
+    expect(simTop, lessThan(unavailableTop));
+
+    // 影響度フィルタ「要確認」
+    await tester.tap(find.text('要確認'));
+    await tester.pumpAndSettle();
+    expect(find.text('iOS シミュレータのキャッシュ・データ'), findsOneWidget);
+    expect(
+      find.text('不要な iOS シミュレータ・古い dyld キャッシュ削除'),
+      findsNothing,
+    );
+
+    // 検索フィルタで一致 0 件 → 空状態とリセットボタン
+    await tester.enterText(find.byType(TextField), '存在しないキーワード');
+    await tester.pumpAndSettle();
+    expect(find.text('条件に一致する項目がありません'), findsOneWidget);
+
+    await tester.tap(find.text('フィルタをリセット'));
+    await tester.pumpAndSettle();
+    expect(find.text('クリーンアップ対象項目 (3)'), findsOneWidget);
+    expect(find.text('Homebrew キャッシュ'), findsOneWidget);
+  });
+
+  testWidgets('Expanding card allows excluding individual discovered paths',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    const gb = 1024 * 1024 * 1024;
+    const pathA = '/tmp/builds/app_a/build';
+    const pathB = '/tmp/builds/app_b/build';
+    final service = _SingleProjectFakeService(
+      scanResults: {
+        CacheCategoryType.flutterBuildDirs: const ScanResult(
+          sizeBytes: 3 * gb,
+          exists: true,
+          discoveredPaths: [pathA, pathB],
+          discoveredPathSizes: {
+            pathA: 1 * gb,
+            pathB: 2 * gb,
+          },
+        ),
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(home: DashboardScreen(service: service)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('3.00 GB'), findsOneWidget);
+    await tester.tap(find.text('内訳 (2/2)'));
+    await tester.pumpAndSettle();
+
+    expect(find.text(pathA), findsOneWidget);
+    expect(find.text(pathB), findsOneWidget);
+
+    // pathA（1 GB）のチェックを外すと実効サイズが 2.00 GB になる
+    final pathACheckbox = find.descendant(
+      of: find.ancestor(of: find.text(pathA), matching: find.byType(Row)).first,
+      matching: find.byType(Checkbox),
+    );
+    await tester.tap(pathACheckbox);
+    await tester.pumpAndSettle();
+
+    expect(find.text('内訳 (1/2)'), findsOneWidget);
+    expect(find.text('3.00 GB'), findsNothing);
+    expect(find.text('2.00 GB'), findsNWidgets(2));
+
+    // 確認ダイアログのコマンド一覧に除外した pathA が含まれない
+    await tester.tap(find.text('削除').first);
+    await tester.pumpAndSettle();
+    final dialog = find.byType(Dialog);
+    expect(
+      find.descendant(of: dialog, matching: find.textContaining(pathA)),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: dialog, matching: find.textContaining(pathB)),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('Shows running dev tool warning badge and dialog alert',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    const gb = 1024 * 1024 * 1024;
+    final service = _FakeCacheCleanerService(
+      runningTools: const {RunningDevTool.xcode},
+      scanResults: {
+        CacheCategoryType.iosUnavailableSimulators: const ScanResult(
+          sizeBytes: 1 * gb,
+          exists: true,
+        ),
+        CacheCategoryType.iosSimulators: const ScanResult(
+          sizeBytes: 2 * gb,
+          exists: true,
+        ),
+        CacheCategoryType.homebrewCache: const ScanResult(
+          sizeBytes: 1 * gb,
+          exists: true,
+        ),
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(home: DashboardScreen(service: service)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Xcode 起動中'), findsWidgets);
+
+    await tester.tap(find.text('削除').first);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('起動中の開発ツールを検出: Xcode'), findsOneWidget);
+  });
+
+  testWidgets('Settings dialog persists moveToTrash and updates confirm button',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final settingsService = _InMemorySettingsService();
+
+    const gb = 1024 * 1024 * 1024;
+    final service = _SingleProjectFakeService(
+      scanResults: {
+        CacheCategoryType.flutterBuildDirs: const ScanResult(
+          sizeBytes: 1 * gb,
+          exists: true,
+          discoveredPaths: ['/tmp/builds/app_a/build'],
+        ),
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: DashboardScreen(
+          service: service,
+          settingsService: settingsService,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(CupertinoIcons.slider_horizontal_3));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('ゴミ箱へ移動 (~/.Trash)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    final saved = await settingsService.load();
+    expect(saved.moveToTrash, isTrue);
+    expect(find.text('ゴミ箱モード'), findsOneWidget);
+
+    await tester.tap(find.text('削除').first);
+    await tester.pumpAndSettle();
+    expect(find.text('ゴミ箱へ移動'), findsOneWidget);
+    expect(find.textContaining('mv /tmp/builds/app_a/build ~/.Trash/'),
+        findsOneWidget);
+  });
+
+  testWidgets('Batch clean shows progress and supports cancellation',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final firstCleanCompleter = Completer<String>();
+    final cleanedOrder = <CacheCategoryType>[];
+    const gb = 1024 * 1024 * 1024;
+
+    final service = _FakeCacheCleanerService(
+      scanResults: {
+        CacheCategoryType.iosUnavailableSimulators: const ScanResult(
+          sizeBytes: 1 * gb,
+          exists: true,
+        ),
+        CacheCategoryType.iosSimulators: const ScanResult(
+          sizeBytes: 1 * gb,
+          exists: true,
+        ),
+        CacheCategoryType.homebrewCache: const ScanResult(
+          sizeBytes: 1 * gb,
+          exists: true,
+        ),
+      },
+      onClean: (item) async {
+        cleanedOrder.add(item.type);
+        if (cleanedOrder.length == 1) {
+          return firstCleanCompleter.future;
+        }
+        return '完了';
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(home: DashboardScreen(service: service)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('すべて選択'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('🚀 選択した項目を一括クリーンアップ'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('一括クリーンアップを実行'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.text('クリーンアップ中 (0 / 3)...'), findsOneWidget);
+    expect(find.text('中断'), findsOneWidget);
+
+    await tester.tap(find.text('中断'));
+    await tester.pump();
+    expect(find.text('中断中...'), findsOneWidget);
+
+    firstCleanCompleter.complete('1件目完了');
+    await tester.pumpAndSettle();
+
+    expect(cleanedOrder.length, 1);
+    expect(find.textContaining('クリーンアップを中断しました'), findsOneWidget);
+    expect(find.textContaining('完了 1 件 / 未処理 2 件'), findsOneWidget);
+  });
+}
+
+class _InMemorySettingsService extends SettingsService {
+  _InMemorySettingsService() : super(filePath: '/tmp/in_memory_settings.json');
+
+  AppSettings _stored = const AppSettings();
+
+  @override
+  Future<AppSettings> load() async => _stored;
+
+  @override
+  Future<void> save(AppSettings settings) async {
+    _stored = settings;
+  }
+}
+
+class _SingleProjectFakeService extends _FakeCacheCleanerService {
+  _SingleProjectFakeService({required super.scanResults});
+
+  @override
+  List<CacheItem> createInitialItems({String? customProjectsRoot}) {
+    return const [
+      CacheItem(
+        type: CacheCategoryType.flutterBuildDirs,
+        title: 'Flutter プロジェクトの build/ ディレクトリ',
+        subtitle: 'テスト用 build',
+        commandOrPathHint: '/tmp/builds/**/build',
+        targetPath: '/tmp/builds',
+        icon: CupertinoIcons.folder_fill_badge_minus,
+        impactLevel: CleanupImpactLevel.caution,
+      ),
+    ];
+  }
 }
 
 class _ConcurrencyTrackingFakeService extends _FakeCacheCleanerService {
@@ -499,7 +822,10 @@ class _ConcurrencyTrackingFakeService extends _FakeCacheCleanerService {
   }
 
   @override
-  Future<ScanResult> scanItem(CacheItem item) async {
+  Future<ScanResult> scanItem(
+    CacheItem item, {
+    int keepLatestCount = 1,
+  }) async {
     totalScans++;
     currentConcurrent++;
     if (currentConcurrent > maxConcurrent) {

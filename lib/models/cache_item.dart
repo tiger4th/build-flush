@@ -104,6 +104,70 @@ class DiskSpaceInfo {
       totalBytes > 0 ? (usedBytes / totalBytes).clamp(0.0, 1.0) : 0.0;
 }
 
+/// 事前チェックで検出する起動中の開発ツール
+enum RunningDevTool {
+  xcode,
+  androidStudio,
+  gradleDaemon,
+  androidEmulator,
+}
+
+extension RunningDevToolExt on RunningDevTool {
+  String get label {
+    switch (this) {
+      case RunningDevTool.xcode:
+        return 'Xcode';
+      case RunningDevTool.androidStudio:
+        return 'Android Studio';
+      case RunningDevTool.gradleDaemon:
+        return 'Gradle Daemon';
+      case RunningDevTool.androidEmulator:
+        return 'Android エミュレータ';
+    }
+  }
+
+  Set<CacheCategoryType> get affectedCategories {
+    switch (this) {
+      case RunningDevTool.xcode:
+        return const {
+          CacheCategoryType.xcodeDerivedData,
+          CacheCategoryType.xcodePreviews,
+          CacheCategoryType.xcodeDocumentationCache,
+          CacheCategoryType.xcodeLogs,
+          CacheCategoryType.xcodeArchives,
+          CacheCategoryType.iosDeviceSupport,
+          CacheCategoryType.iosSimulators,
+          CacheCategoryType.iosUnavailableSimulators,
+          CacheCategoryType.iosSimulatorRuntimes,
+          CacheCategoryType.swiftPackageManager,
+        };
+      case RunningDevTool.androidStudio:
+        return const {
+          CacheCategoryType.androidStudioCache,
+          CacheCategoryType.androidBuildCache,
+          CacheCategoryType.gradle,
+          CacheCategoryType.gradleWrapperDists,
+          CacheCategoryType.gradleDaemonLogs,
+          CacheCategoryType.androidSdkNdk,
+          CacheCategoryType.androidSdkSystemImages,
+          CacheCategoryType.androidAvdCache,
+        };
+      case RunningDevTool.gradleDaemon:
+        return const {
+          CacheCategoryType.gradle,
+          CacheCategoryType.gradleWrapperDists,
+          CacheCategoryType.gradleDaemonLogs,
+          CacheCategoryType.flutterAndroidGradleDirs,
+        };
+      case RunningDevTool.androidEmulator:
+        return const {
+          CacheCategoryType.androidAvdCache,
+          CacheCategoryType.androidSdkSystemImages,
+        };
+    }
+  }
+}
+
 /// 各クリーンアップ項目の状態を表すモデル
 class CacheItem {
   const CacheItem({
@@ -116,6 +180,8 @@ class CacheItem {
     this.targetPath,
     this.discoveredPaths = const [],
     this.discoveredPathLabels = const {},
+    this.discoveredPathSizes = const {},
+    this.excludedPaths = const {},
     this.overlappingBytesByType = const {},
     this.sizeBytes = 0,
     this.exists = false,
@@ -135,6 +201,8 @@ class CacheItem {
   final String? targetPath;
   final List<String> discoveredPaths;
   final Map<String, String> discoveredPathLabels;
+  final Map<String, int> discoveredPathSizes;
+  final Set<String> excludedPaths;
   final Map<CacheCategoryType, int> overlappingBytesByType;
   final int sizeBytes;
   final bool exists;
@@ -147,7 +215,27 @@ class CacheItem {
   /// アイコンやステータス表示に使うアクセントカラーは影響度バッジの色と統一
   Color get accentColor => impactLevel.color;
 
-  bool get canClean => !isScanning && !isCleaning && sizeBytes > 0;
+  /// 除外されていない実行対象の検出パス一覧
+  List<String> get activeDiscoveredPaths =>
+      discoveredPaths.where((path) => !excludedPaths.contains(path)).toList();
+
+  /// 個別除外を考慮した実効サイズ
+  int get effectiveSizeBytes {
+    if (excludedPaths.isEmpty) return sizeBytes;
+    if (discoveredPaths.isNotEmpty &&
+        discoveredPaths.every(excludedPaths.contains)) {
+      return 0;
+    }
+    int excludedBytes = 0;
+    for (final path in excludedPaths) {
+      if (discoveredPaths.contains(path)) {
+        excludedBytes += discoveredPathSizes[path] ?? 0;
+      }
+    }
+    return (sizeBytes - excludedBytes).clamp(0, sizeBytes);
+  }
+
+  bool get canClean => !isScanning && !isCleaning && effectiveSizeBytes > 0;
 
   /// 「推奨項目のみ選択」の対象かどうか（🟢 推奨・再生成なし のみ）
   bool get isRecommendedForQuickClean =>
@@ -161,6 +249,8 @@ class CacheItem {
     String? targetPath,
     List<String>? discoveredPaths,
     Map<String, String>? discoveredPathLabels,
+    Map<String, int>? discoveredPathSizes,
+    Set<String>? excludedPaths,
     Map<CacheCategoryType, int>? overlappingBytesByType,
     int? sizeBytes,
     bool? exists,
@@ -182,6 +272,8 @@ class CacheItem {
       targetPath: targetPath ?? this.targetPath,
       discoveredPaths: discoveredPaths ?? this.discoveredPaths,
       discoveredPathLabels: discoveredPathLabels ?? this.discoveredPathLabels,
+      discoveredPathSizes: discoveredPathSizes ?? this.discoveredPathSizes,
+      excludedPaths: excludedPaths ?? this.excludedPaths,
       overlappingBytesByType:
           overlappingBytesByType ?? this.overlappingBytesByType,
       sizeBytes: sizeBytes ?? this.sizeBytes,
@@ -207,12 +299,14 @@ int calculateDeduplicatedBytes(Iterable<CacheItem> items) {
   int total = 0;
   int overlap = 0;
   for (final item in list) {
-    if (item.sizeBytes <= 0) continue;
-    total += item.sizeBytes;
+    final itemSize = item.effectiveSizeBytes;
+    if (itemSize <= 0) continue;
+    total += itemSize;
     for (final entry in item.overlappingBytesByType.entries) {
       final other = byType[entry.key];
-      if (other != null && other.sizeBytes > 0) {
-        overlap += entry.value.clamp(0, other.sizeBytes).clamp(0, item.sizeBytes);
+      final otherSize = other?.effectiveSizeBytes ?? 0;
+      if (otherSize > 0) {
+        overlap += entry.value.clamp(0, otherSize).clamp(0, itemSize);
       }
     }
   }
