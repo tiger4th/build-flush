@@ -54,11 +54,6 @@ class StorageSummaryHeader extends StatelessWidget {
                 width: 42,
                 height: 42,
                 decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF0A84FF), Color(0xFF5E5CE6)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
                   borderRadius: BorderRadius.circular(11),
                   boxShadow: [
                     BoxShadow(
@@ -68,10 +63,15 @@ class StorageSummaryHeader extends StatelessWidget {
                     ),
                   ],
                 ),
-                child: const Icon(
-                  CupertinoIcons.sparkles,
-                  color: Colors.white,
-                  size: 22,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(11),
+                  child: Image.asset(
+                    'assets/images/app_icon.png',
+                    width: 42,
+                    height: 42,
+                    fit: BoxFit.cover,
+                    filterQuality: FilterQuality.medium,
+                  ),
                 ),
               ),
               const SizedBox(width: 14),
