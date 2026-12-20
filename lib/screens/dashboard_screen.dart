@@ -1169,7 +1169,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
           Container(
             height: 32,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
             decoration: BoxDecoration(
               color:
                   isDark ? Colors.white.withValues(alpha: 0.06) : Colors.white,
@@ -1181,6 +1180,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 key: const Key('ecosystem_filter_dropdown'),
                 value: _ecosystemFilter?.name ?? 'all',
                 isDense: true,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                borderRadius: BorderRadius.circular(8),
+                focusColor: Colors.transparent,
                 style: TextStyle(
                   fontSize: 11.5,
                   color: isDark ? Colors.white : Colors.black87,
