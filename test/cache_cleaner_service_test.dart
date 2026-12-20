@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:build_flush/models/cache_item.dart';
 import 'package:build_flush/services/cache_cleaner_service.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -366,5 +367,176 @@ void main() {
     expect(parsed.totalBytes, 7000000000);
     expect(parsed.protectedLabels, contains('iphonesimulator 18.2'));
     expect(parsed.protectedLabels, contains('watchsimulator 11.2'));
+    expect(
+      parsed.deletableLabels['IOS-OLD-DELETABLE'],
+      contains('iphonesimulator 17.5 (21F79)'),
+    );
+  });
+
+  test(
+      'parseDeletableSimulatorRuntimes compares build numbers naturally for same version',
+      () {
+    final sampleJson = jsonEncode({
+      'IOS-BUILD-OLD': {
+        'identifier': 'IOS-BUILD-OLD',
+        'platformIdentifier': 'com.apple.platform.iphonesimulator',
+        'version': '17.5',
+        'build': '21E247',
+        'kind': 'Disk Image',
+        'deletable': true,
+        'sizeBytes': 5000000000,
+      },
+      'IOS-BUILD-NEW': {
+        'identifier': 'IOS-BUILD-NEW',
+        'platformIdentifier': 'com.apple.platform.iphonesimulator',
+        'version': '17.5',
+        'build': '21F79',
+        'kind': 'Disk Image',
+        'deletable': true,
+        'sizeBytes': 5000000000,
+      },
+    });
+
+    final parsed =
+        CacheCleanerService.parseDeletableSimulatorRuntimes(sampleJson);
+    expect(parsed.deletableIds, ['IOS-BUILD-OLD']);
+    expect(
+      parsed.deletableLabels['IOS-BUILD-OLD'],
+      contains('iphonesimulator 17.5 (21E247)'),
+    );
+  });
+
+  test('compareVersionStrings and compareNatural handle edge cases accurately',
+      () {
+    expect(
+      CacheCleanerService.compareVersionStrings(
+        '17.5.1 (21F90)',
+        '17.5 (21F79)',
+      ),
+      greaterThan(0),
+    );
+    expect(
+      CacheCleanerService.compareVersionStrings(
+        '17.5 (21F79)',
+        '17.5 (21E247)',
+      ),
+      greaterThan(0),
+    );
+    expect(
+      CacheCleanerService.compareNatural('23F79', '23E247'),
+      greaterThan(0),
+    );
+    expect(
+      CacheCleanerService.compareNatural('23F100', '23F79'),
+      greaterThan(0),
+    );
+    expect(
+      CacheCleanerService.compareVersionStrings(
+        'gradle-8.10-all',
+        'gradle-8.10-rc-1-all',
+      ),
+      greaterThan(0),
+    );
+    expect(
+      CacheCleanerService.compareVersionStrings(
+        '3.29.0',
+        '3.29.0-0.1.pre',
+      ),
+      greaterThan(0),
+    );
+    expect(
+      CacheCleanerService.compareVersionStrings(
+        '27.0.11902837',
+        '27.0.11902837-rc1',
+      ),
+      greaterThan(0),
+    );
+  });
+
+  test('iosDeviceSupport protects 17.5.1 (21F90) over 17.5 (21F79)', () async {
+    final oldDir = p.join(
+      tempHome.path,
+      'Library/Developer/Xcode/iOS DeviceSupport/17.5 (21F79)',
+    );
+    final newDir = p.join(
+      tempHome.path,
+      'Library/Developer/Xcode/iOS DeviceSupport/17.5.1 (21F90)',
+    );
+    _writeSizedFile(p.join(oldDir, 'Symbols.bin'), 1024);
+    _writeSizedFile(p.join(newDir, 'Symbols.bin'), 1024);
+
+    final item = _itemByType(service, CacheCategoryType.iosDeviceSupport);
+    final scan = await service.scanItem(item);
+
+    expect(scan.discoveredPaths, [oldDir]);
+    expect(scan.statusMessage, contains('17.5.1 (21F90)'));
+  });
+
+  test('fvmVersions protects channel names alongside latest versioned SDK',
+      () async {
+    final stableDir = p.join(tempHome.path, 'fvm/versions/stable');
+    final oldVersionDir = p.join(tempHome.path, 'fvm/versions/3.24.0');
+    final newVersionDir = p.join(tempHome.path, 'fvm/versions/3.27.1');
+    _writeSizedFile(p.join(stableDir, 'version'), 128);
+    _writeSizedFile(p.join(oldVersionDir, 'version'), 1024);
+    _writeSizedFile(p.join(newVersionDir, 'version'), 1024);
+
+    final item = _itemByType(service, CacheCategoryType.fvmVersions);
+    final scan = await service.scanItem(item);
+
+    expect(scan.discoveredPaths, [oldVersionDir]);
+    expect(scan.discoveredPaths, isNot(contains(stableDir)));
+    expect(scan.discoveredPaths, isNot(contains(newVersionDir)));
+    expect(scan.statusMessage, contains('stable'));
+    expect(scan.statusMessage, contains('3.27.1'));
+  });
+
+  test('calculateDeduplicatedBytes subtracts overlap only when both present',
+      () {
+    const gb = 1024 * 1024 * 1024;
+    const unavailable = CacheItem(
+      type: CacheCategoryType.iosUnavailableSimulators,
+      title: '不要なシミュレータ',
+      subtitle: '',
+      commandOrPathHint: '',
+      icon: CupertinoIcons.trash,
+      impactLevel: CleanupImpactLevel.recommended,
+      sizeBytes: 2 * gb,
+      overlappingBytesByType: {
+        CacheCategoryType.iosSimulators: 1500 * 1024 * 1024,
+      },
+    );
+    const allSims = CacheItem(
+      type: CacheCategoryType.iosSimulators,
+      title: '全シミュレータ',
+      subtitle: '',
+      commandOrPathHint: '',
+      icon: CupertinoIcons.device_phone_portrait,
+      impactLevel: CleanupImpactLevel.caution,
+      sizeBytes: 5 * gb,
+    );
+    const excessOverlap = CacheItem(
+      type: CacheCategoryType.iosUnavailableSimulators,
+      title: '過剰重複テスト',
+      subtitle: '',
+      commandOrPathHint: '',
+      icon: CupertinoIcons.trash,
+      impactLevel: CleanupImpactLevel.recommended,
+      sizeBytes: 1 * gb,
+      overlappingBytesByType: {
+        CacheCategoryType.iosSimulators: 10 * gb,
+      },
+    );
+
+    // 両方含まれる場合は重複分 (1500MB) を差し引く
+    expect(
+      calculateDeduplicatedBytes([unavailable, allSims]),
+      7 * gb - 1500 * 1024 * 1024,
+    );
+    // 片方のみならそのまま
+    expect(calculateDeduplicatedBytes([unavailable]), 2 * gb);
+    expect(calculateDeduplicatedBytes([allSims]), 5 * gb);
+    // 過剰な重複値は対象サイズでクランプされる
+    expect(calculateDeduplicatedBytes([excessOverlap, allSims]), 5 * gb);
   });
 }

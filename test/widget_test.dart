@@ -215,10 +215,111 @@ void main() {
     expect(find.text('クリーンアップ中...'), findsNothing);
     expect(find.text('一部ファイルが残存しています'), findsOneWidget);
     expect(find.textContaining('削除エラーが発生しました'), findsOneWidget);
+    expect(find.textContaining('クリーンアップが完了しました'), findsNothing);
+    expect(find.textContaining('クリーンアップに失敗しました'), findsOneWidget);
+  });
+
+  testWidgets('Shows warning banner when batch clean partially fails',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    const gb = 1024 * 1024 * 1024;
+    late _FakeCacheCleanerService service;
+    service = _FakeCacheCleanerService(
+      scanResults: {
+        CacheCategoryType.iosUnavailableSimulators: const ScanResult(
+          sizeBytes: 1 * gb,
+          exists: true,
+        ),
+        CacheCategoryType.iosSimulators: const ScanResult(
+          sizeBytes: 0,
+          exists: true,
+        ),
+        CacheCategoryType.homebrewCache: const ScanResult(
+          sizeBytes: 2 * gb,
+          exists: true,
+        ),
+      },
+      onClean: (item) async {
+        if (item.type == CacheCategoryType.homebrewCache) {
+          throw Exception('権限エラー');
+        }
+        service.scanResults[item.type] =
+            const ScanResult(sizeBytes: 0, exists: true);
+        return '削除完了';
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(home: DashboardScreen(service: service)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('推奨項目のみ選択'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('🚀 選択した項目を一括クリーンアップ'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('一括クリーンアップを実行'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('一部のクリーンアップでエラーが発生しました'), findsOneWidget);
+    expect(find.textContaining('成功 1 件 / 失敗 1 件'), findsOneWidget);
+    expect(find.textContaining('クリーンアップが完了しました'), findsNothing);
+  });
+
+  testWidgets('Deduplicates overlapping simulator sizes in header and footer',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    const mb = 1024 * 1024;
+    const gb = 1024 * mb;
+    final service = _FakeCacheCleanerService(
+      scanResults: {
+        CacheCategoryType.iosUnavailableSimulators: const ScanResult(
+          sizeBytes: 2 * gb,
+          exists: true,
+          overlappingBytesByType: {
+            CacheCategoryType.iosSimulators: 1536 * mb,
+          },
+        ),
+        CacheCategoryType.iosSimulators: const ScanResult(
+          sizeBytes: 5 * gb,
+          exists: true,
+        ),
+        CacheCategoryType.homebrewCache: const ScanResult(
+          sizeBytes: 0,
+          exists: true,
+        ),
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(home: DashboardScreen(service: service)),
+    );
+    await tester.pumpAndSettle();
+
+    // 合計は 2 GB + 5 GB - 1.5 GB = 5.50 GB
+    expect(find.textContaining('対象キャッシュ合計: 5.50 GB'), findsOneWidget);
+
+    // 片方だけ選択した場合は重複を引かない (2.00 GB)
+    await tester.tap(find.text('不要な iOS シミュレータ・古い dyld キャッシュ削除'));
+    await tester.pumpAndSettle();
+    expect(find.text('合計 2.00 GB 削減可能'), findsOneWidget);
+
+    // 両方選択した場合は重複分を差し引く (5.50 GB)
+    await tester.tap(find.text('iOS シミュレータのキャッシュ・データ'));
+    await tester.pumpAndSettle();
+    expect(find.text('合計 5.50 GB 削減可能'), findsOneWidget);
   });
 
   testWidgets(
-      'Confirm dialog for iosSimulatorRuntimes shows simctl runtime delete commands',
+      'Confirm dialog for iosSimulatorRuntimes shows labels and hides Finder icon',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(1280, 900);
     tester.view.devicePixelRatio = 1.0;
@@ -231,6 +332,10 @@ void main() {
           sizeBytes: 7 * gb,
           exists: true,
           discoveredPaths: ['11111111-2222-3333-4444-555555555555'],
+          discoveredPathLabels: {
+            '11111111-2222-3333-4444-555555555555':
+                'iphonesimulator 17.5 (21F79) - 7.00 GB',
+          },
         ),
       },
     );
@@ -240,9 +345,16 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    // ランタイム項目では「Finder で開く」ボタンを表示しない
+    expect(find.byIcon(CupertinoIcons.arrow_up_right_square), findsNothing);
+
     await tester.tap(find.text('削除').first);
     await tester.pumpAndSettle();
 
+    expect(
+      find.textContaining('# iphonesimulator 17.5 (21F79) - 7.00 GB'),
+      findsOneWidget,
+    );
     expect(
       find.textContaining(
         'xcrun simctl runtime delete 11111111-2222-3333-4444-555555555555',
@@ -251,6 +363,66 @@ void main() {
     );
     expect(find.textContaining('xcrun simctl shutdown all'), findsOneWidget);
   });
+
+  testWidgets('Confirm dialog for pubCache labels rm command as fallback',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    const gb = 1024 * 1024 * 1024;
+    final pubService = _PubCacheFakeCacheCleanerService(
+      scanResults: {
+        CacheCategoryType.pubCache: const ScanResult(
+          sizeBytes: 1 * gb,
+          exists: true,
+        ),
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(home: DashboardScreen(service: pubService)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('削除').first);
+    await tester.pumpAndSettle();
+
+    final dialog = find.byType(Dialog);
+    expect(
+      find.descendant(
+        of: dialog,
+        matching: find.textContaining('dart pub cache clean -f'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: dialog,
+        matching: find.textContaining('# コマンド失敗時のフォールバック:'),
+      ),
+      findsOneWidget,
+    );
+  });
+}
+
+class _PubCacheFakeCacheCleanerService extends _FakeCacheCleanerService {
+  _PubCacheFakeCacheCleanerService({required super.scanResults});
+
+  @override
+  List<CacheItem> createInitialItems({String? customProjectsRoot}) {
+    return const [
+      CacheItem(
+        type: CacheCategoryType.pubCache,
+        title: 'Dart / Flutter パッケージキャッシュ',
+        subtitle: 'テスト用 pub cache',
+        commandOrPathHint: 'dart pub cache clean -f (~/.pub-cache)',
+        targetPath: '/tmp/fake_home/.pub-cache',
+        icon: CupertinoIcons.layers_alt_fill,
+        impactLevel: CleanupImpactLevel.redownloadNeeded,
+      ),
+    ];
+  }
 }
 
 class _RuntimeFakeCacheCleanerService extends _FakeCacheCleanerService {

@@ -115,6 +115,8 @@ class CacheItem {
     required this.impactLevel,
     this.targetPath,
     this.discoveredPaths = const [],
+    this.discoveredPathLabels = const {},
+    this.overlappingBytesByType = const {},
     this.sizeBytes = 0,
     this.exists = false,
     this.isSelected = false,
@@ -132,6 +134,8 @@ class CacheItem {
   final CleanupImpactLevel impactLevel;
   final String? targetPath;
   final List<String> discoveredPaths;
+  final Map<String, String> discoveredPathLabels;
+  final Map<CacheCategoryType, int> overlappingBytesByType;
   final int sizeBytes;
   final bool exists;
   final bool isSelected;
@@ -156,6 +160,8 @@ class CacheItem {
     CleanupImpactLevel? impactLevel,
     String? targetPath,
     List<String>? discoveredPaths,
+    Map<String, String>? discoveredPathLabels,
+    Map<CacheCategoryType, int>? overlappingBytesByType,
     int? sizeBytes,
     bool? exists,
     bool? isSelected,
@@ -175,6 +181,9 @@ class CacheItem {
       impactLevel: impactLevel ?? this.impactLevel,
       targetPath: targetPath ?? this.targetPath,
       discoveredPaths: discoveredPaths ?? this.discoveredPaths,
+      discoveredPathLabels: discoveredPathLabels ?? this.discoveredPathLabels,
+      overlappingBytesByType:
+          overlappingBytesByType ?? this.overlappingBytesByType,
       sizeBytes: sizeBytes ?? this.sizeBytes,
       exists: exists ?? this.exists,
       isSelected: isSelected ?? this.isSelected,
@@ -186,6 +195,28 @@ class CacheItem {
           clearErrorMessage ? null : (errorMessage ?? this.errorMessage),
     );
   }
+}
+
+/// 複数項目の合計バイト数を、カテゴリ間の重複計上分を差し引いて算出する
+int calculateDeduplicatedBytes(Iterable<CacheItem> items) {
+  final list = items.toList();
+  final byType = <CacheCategoryType, CacheItem>{
+    for (final item in list) item.type: item,
+  };
+
+  int total = 0;
+  int overlap = 0;
+  for (final item in list) {
+    if (item.sizeBytes <= 0) continue;
+    total += item.sizeBytes;
+    for (final entry in item.overlappingBytesByType.entries) {
+      final other = byType[entry.key];
+      if (other != null && other.sizeBytes > 0) {
+        overlap += entry.value.clamp(0, other.sizeBytes).clamp(0, item.sizeBytes);
+      }
+    }
+  }
+  return (total - overlap).clamp(0, total);
 }
 
 /// バイト数を読みやすい単位（GB / MB / KB / B）にフォーマットするユーティリティ

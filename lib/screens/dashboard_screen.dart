@@ -8,6 +8,8 @@ import 'package:path/path.dart' as p;
 import '../models/cache_item.dart';
 import '../services/cache_cleaner_service.dart';
 
+enum _BannerSeverity { success, warning, error }
+
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({
     super.key,
@@ -30,6 +32,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   DiskSpaceInfo? _diskSpaceInfo;
   bool _isBatchWorking = false;
   String? _bannerMessage;
+  _BannerSeverity _bannerSeverity = _BannerSeverity.success;
 
   @override
   void initState() {
@@ -46,12 +49,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool get _isAnyCleaning =>
       _isBatchWorking || _items.any((e) => e.isCleaning);
 
-  int get _totalDetectedBytes =>
-      _items.fold(0, (sum, item) => sum + item.sizeBytes);
+  int get _totalDetectedBytes => calculateDeduplicatedBytes(_items);
 
-  int get _selectedBytes => _items
-      .where((item) => item.isSelected)
-      .fold(0, (sum, item) => sum + item.sizeBytes);
+  int get _selectedBytes =>
+      calculateDeduplicatedBytes(_items.where((item) => item.isSelected));
 
   int get _selectedCount => _items.where((item) => item.isSelected).length;
 
@@ -102,11 +103,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
           sizeBytes: result.sizeBytes,
           exists: result.exists,
           discoveredPaths: result.discoveredPaths,
+          discoveredPathLabels: result.discoveredPathLabels,
+          overlappingBytesByType: result.overlappingBytesByType,
           isScanning: false,
           statusMessage: result.statusMessage,
           clearStatusMessage: result.statusMessage == null,
         );
-        // サイズが 0 になった項目は自動で選択解除（シミュレータ以外）
+        // サイズが 0 になった項目は自動で選択解除
         final shouldKeepSelected =
             updated.isSelected && updated.canClean;
         _items[index] = updated.copyWith(isSelected: shouldKeepSelected);
@@ -218,8 +221,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
       case CacheCategoryType.iosSimulatorRuntimes:
         return [
           'xcrun simctl shutdown all',
-          ...item.discoveredPaths
-              .map((id) => 'xcrun simctl runtime delete $id'),
+          for (final id in item.discoveredPaths) ...[
+            if (item.discoveredPathLabels[id] != null)
+              '# ${item.discoveredPathLabels[id]}',
+            'xcrun simctl runtime delete $id',
+          ],
         ];
 
       case CacheCategoryType.iosUnavailableSimulators:
@@ -253,7 +259,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         return [
           'dart pub cache clean -f',
           if (item.targetPath != null)
-            _toRmCommand(item.targetPath!, contentsOnly: true),
+            '# コマンド失敗時のフォールバック: ${_toRmCommand(item.targetPath!, contentsOnly: true)}',
         ];
 
       case CacheCategoryType.nodePackageCache:
@@ -385,10 +391,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> _executeCleanForIndices(List<int> indices) async {
-    int beforeBytes = 0;
-    for (final i in indices) {
-      beforeBytes += _items[i].sizeBytes;
-    }
+    final beforeBytes = calculateDeduplicatedBytes([
+      for (final i in indices) _items[i],
+    ]);
 
     setState(() {
       _isBatchWorking = true;
@@ -402,9 +407,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
       }
     });
 
+    int successCount = 0;
+    int failureCount = 0;
+
     for (final i in indices) {
       try {
         final msg = await _service.cleanItem(_items[i]);
+        successCount++;
         ScanResult? scanResult;
         try {
           scanResult = await _service.scanItem(_items[i]);
@@ -417,10 +426,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
             sizeBytes: scanResult?.sizeBytes,
             exists: scanResult?.exists,
             discoveredPaths: scanResult?.discoveredPaths,
+            discoveredPathLabels: scanResult?.discoveredPathLabels,
+            overlappingBytesByType: scanResult?.overlappingBytesByType,
             statusMessage: msg,
           );
         });
       } catch (e) {
+        failureCount++;
         ScanResult? scanResult;
         try {
           scanResult = await _service.scanItem(_items[i]);
@@ -432,6 +444,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
             sizeBytes: scanResult?.sizeBytes,
             exists: scanResult?.exists,
             discoveredPaths: scanResult?.discoveredPaths,
+            discoveredPathLabels: scanResult?.discoveredPathLabels,
+            overlappingBytesByType: scanResult?.overlappingBytesByType,
             statusMessage: scanResult?.statusMessage,
             clearStatusMessage: scanResult?.statusMessage == null,
             errorMessage: e.toString(),
@@ -463,17 +477,33 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final diskInfo = await diskFuture;
     if (!mounted) return;
 
-    int afterBytes = 0;
-    for (final i in indices) {
-      afterBytes += _items[i].sizeBytes;
-    }
+    final afterBytes = calculateDeduplicatedBytes([
+      for (final i in indices) _items[i],
+    ]);
     final freedBytes = (beforeBytes - afterBytes).clamp(0, beforeBytes);
+
+    final _BannerSeverity severity;
+    final String message;
+    if (failureCount == 0) {
+      severity = _BannerSeverity.success;
+      message =
+          'クリーンアップが完了しました（約 ${formatBytes(freedBytes)} の空き容量を確保）';
+    } else if (successCount > 0) {
+      severity = _BannerSeverity.warning;
+      message =
+          '一部のクリーンアップでエラーが発生しました（成功 $successCount 件 / 失敗 $failureCount 件・約 ${formatBytes(freedBytes)} 削減）';
+    } else {
+      severity = _BannerSeverity.error;
+      message = freedBytes > 0
+          ? 'クリーンアップに失敗しました（失敗 $failureCount 件・約 ${formatBytes(freedBytes)} 削減済み）'
+          : 'クリーンアップに失敗しました（$failureCount 件のエラーを確認してください）';
+    }
 
     setState(() {
       _isBatchWorking = false;
       _diskSpaceInfo = diskInfo;
-      _bannerMessage =
-          'クリーンアップが完了しました（約 ${formatBytes(freedBytes)} の空き容量を確保）';
+      _bannerSeverity = severity;
+      _bannerMessage = message;
     });
   }
 
@@ -743,7 +773,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     });
   }
 
-  /// 「推奨・再生成なし」および「次回ビルド時のみ再生成」の安全な項目だけを選択
+  /// 「推奨・再生成なし」の安全な項目だけを選択
   void _selectRecommendedItems() {
     setState(() {
       _items = _items.map((item) {
@@ -753,7 +783,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
     });
   }
 
+  bool _canOpenInFinder(CacheItem item) {
+    if (!item.exists || item.type == CacheCategoryType.iosSimulatorRuntimes) {
+      return false;
+    }
+    if (item.targetPath != null && item.targetPath!.isNotEmpty) {
+      return true;
+    }
+    return item.discoveredPaths.any(p.isAbsolute);
+  }
+
   Future<void> _openInFinder(CacheItem item) async {
+    if (!_canOpenInFinder(item)) return;
     final targetPath = item.targetPath;
     if (targetPath != null && targetPath.isNotEmpty) {
       if (await Directory(targetPath).exists()) {
@@ -796,7 +837,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       body: Column(
         children: [
           _buildHeader(context, isDark, cardColor, borderColor),
-          if (_bannerMessage != null) _buildSuccessBanner(isDark),
+          if (_bannerMessage != null) _buildStatusBanner(isDark),
           _buildListToolbar(isDark, allCleanableSelected),
           Expanded(
             child: ListView.separated(
@@ -1163,22 +1204,36 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  Widget _buildSuccessBanner(bool isDark) {
+  Widget _buildStatusBanner(bool isDark) {
+    final Color color;
+    final IconData icon;
+    switch (_bannerSeverity) {
+      case _BannerSeverity.success:
+        color = const Color(0xFF30D158);
+        icon = CupertinoIcons.checkmark_seal_fill;
+      case _BannerSeverity.warning:
+        color = const Color(0xFFFF9F0A);
+        icon = CupertinoIcons.exclamationmark_triangle_fill;
+      case _BannerSeverity.error:
+        color = const Color(0xFFFF453A);
+        icon = CupertinoIcons.xmark_octagon_fill;
+    }
+
     return Container(
       margin: const EdgeInsets.fromLTRB(24, 12, 24, 0),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: const Color(0xFF30D158).withValues(alpha: 0.15),
+        color: color.withValues(alpha: 0.15),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: const Color(0xFF30D158).withValues(alpha: 0.4),
+          color: color.withValues(alpha: 0.4),
         ),
       ),
       child: Row(
         children: [
-          const Icon(
-            CupertinoIcons.checkmark_seal_fill,
-            color: Color(0xFF30D158),
+          Icon(
+            icon,
+            color: color,
             size: 18,
           ),
           const SizedBox(width: 10),
@@ -1450,9 +1505,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        if (item.exists &&
-                            (item.targetPath != null ||
-                                item.discoveredPaths.isNotEmpty)) ...[
+                        if (_canOpenInFinder(item)) ...[
                           const SizedBox(width: 6),
                           Tooltip(
                             message: 'Finder で開く',
