@@ -1160,9 +1160,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // カード左にエコシステムアイコン・ラベルを表示し、色は影響度カラーを維持
-    expect(find.text('Xcode'), findsNWidgets(2));
-    expect(find.text('CLI'), findsOneWidget);
+    // カード左はエコシステムアイコン + Tooltip のみで、色は影響度カラーを維持
+    expect(find.byTooltip('Xcode'), findsNWidgets(2));
+    expect(find.byTooltip('CLI'), findsOneWidget);
+    expect(find.text('Xcode'), findsNothing);
+    expect(find.text('CLI'), findsNothing);
     expect(find.byIcon(Icons.apple), findsNWidgets(2));
     expect(find.byIcon(Icons.terminal), findsOneWidget);
     final appleIcon = tester.widget<Icon>(find.byIcon(Icons.apple).first);
@@ -1171,8 +1173,6 @@ void main() {
     expect(simAppleIcon.color, CleanupImpactLevel.caution.color);
     final cliIcon = tester.widget<Icon>(find.byIcon(Icons.terminal));
     expect(cliIcon.color, CleanupImpactLevel.recommended.color);
-    final cliLabel = tester.widget<Text>(find.text('CLI'));
-    expect(cliLabel.style?.color, Colors.black54);
 
     // エコシステムフィルタで CLI のみに絞り込み
     await tester.tap(find.byKey(const Key('ecosystem_filter_dropdown')));

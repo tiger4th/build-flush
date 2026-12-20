@@ -98,40 +98,23 @@ class CacheItemCard extends StatelessWidget {
                         : null,
                   ),
                   const SizedBox(width: 8),
-                  SizedBox(
-                    width: 48,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: item.accentColor.withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: EcosystemIcon(
-                            ecosystem: item.ecosystem,
-                            color: item.accentColor,
-                            size: 20,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          item.ecosystem.shortLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: -0.1,
-                            color: isDark ? Colors.white54 : Colors.black54,
-                          ),
-                        ),
-                      ],
+                  Tooltip(
+                    message: item.ecosystem.localizedLabel(l10n),
+                    child: Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: item.accentColor.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: EcosystemIcon(
+                        ecosystem: item.ecosystem,
+                        color: item.accentColor,
+                        size: 20,
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 14),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
