@@ -2,9 +2,9 @@ import 'package:build_flush/main.dart';
 import 'package:build_flush/models/cache_item.dart';
 import 'package:build_flush/screens/dashboard_screen.dart';
 import 'package:build_flush/services/cache_cleaner_service.dart';
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 class _FakeCacheCleanerService extends CacheCleanerService {
   _FakeCacheCleanerService({
