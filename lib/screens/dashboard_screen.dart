@@ -1241,30 +1241,64 @@ class _DashboardScreenState extends State<DashboardScreen> {
             materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
             onSelected: (val) => setState(() => _hideZeroSize = val),
           ),
-          OutlinedButton.icon(
-            onPressed: () {
-              setState(() {
-                _sortMode = switch (_sortMode) {
-                  _SortMode.impactOrder => _SortMode.sizeDesc,
-                  _SortMode.sizeDesc => _SortMode.ecosystemOrder,
-                  _SortMode.ecosystemOrder => _SortMode.impactOrder,
-                };
-              });
-            },
-            icon: const Icon(CupertinoIcons.arrow_up_arrow_down, size: 12),
-            label: Text(
-              switch (_sortMode) {
-                _SortMode.impactOrder => l10n.sortImpactOrder,
-                _SortMode.sizeDesc => l10n.sortSizeDesc,
-                _SortMode.ecosystemOrder => l10n.sortEcosystemOrder,
-              },
-              style: const TextStyle(fontSize: 11.5),
+          Container(
+            height: 32,
+            decoration: BoxDecoration(
+              color:
+                  isDark ? Colors.white.withValues(alpha: 0.06) : Colors.white,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: borderColor),
             ),
-            style: OutlinedButton.styleFrom(
-              visualDensity: VisualDensity.compact,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              shape: RoundedRectangleBorder(
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<_SortMode>(
+                key: const Key('sort_mode_dropdown'),
+                value: _sortMode,
+                isDense: true,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
                 borderRadius: BorderRadius.circular(8),
+                focusColor: Colors.transparent,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: isDark ? Colors.white : Colors.black87,
+                ),
+                selectedItemBuilder: (context) => [
+                  for (final label in [
+                    l10n.sortImpactOrder,
+                    l10n.sortSizeDesc,
+                    l10n.sortEcosystemOrder,
+                  ])
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          CupertinoIcons.arrow_up_arrow_down,
+                          size: 12,
+                          color: isDark ? Colors.white70 : Colors.black54,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(label),
+                      ],
+                    ),
+                ],
+                items: [
+                  DropdownMenuItem(
+                    value: _SortMode.impactOrder,
+                    child: Text(l10n.sortImpactOrder),
+                  ),
+                  DropdownMenuItem(
+                    value: _SortMode.sizeDesc,
+                    child: Text(l10n.sortSizeDesc),
+                  ),
+                  DropdownMenuItem(
+                    value: _SortMode.ecosystemOrder,
+                    child: Text(l10n.sortEcosystemOrder),
+                  ),
+                ],
+                onChanged: (value) {
+                  if (value != null) {
+                    setState(() => _sortMode = value);
+                  }
+                },
               ),
             ),
           ),

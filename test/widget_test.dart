@@ -536,9 +536,10 @@ void main() {
     expect(find.text('クリーンアップ対象項目 (2 / 3)'), findsOneWidget);
 
     // 「サイズ順」に切り替えると 5.00 GB の項目が先頭になる
-    await tester.tap(find.text('推奨度順'));
+    await tester.tap(find.byKey(const Key('sort_mode_dropdown')));
     await tester.pumpAndSettle();
-    expect(find.text('サイズ順'), findsOneWidget);
+    await tester.tap(find.text('サイズ順').last);
+    await tester.pumpAndSettle();
     final simTop = tester.getTopLeft(find.text('iOS シミュレータのキャッシュ・データ')).dy;
     final unavailableTop = tester
         .getTopLeft(find.text('不要な iOS シミュレータ・古い dyld キャッシュ削除'))
@@ -1191,14 +1192,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('クリーンアップ対象項目 (3)'), findsOneWidget);
 
-    // ソートを「推奨度順」→「サイズ順」→「エコシステム順」へ切替
-    await tester.tap(find.text('推奨度順'));
+    // 並び替えプルダウンから直接「エコシステム順」を選択
+    await tester.tap(find.byKey(const Key('sort_mode_dropdown')));
     await tester.pumpAndSettle();
-    expect(find.text('サイズ順'), findsOneWidget);
-
-    await tester.tap(find.text('サイズ順'));
+    expect(find.text('サイズ順'), findsWidgets);
+    await tester.tap(find.text('エコシステム順').last);
     await tester.pumpAndSettle();
-    expect(find.text('エコシステム順'), findsOneWidget);
 
     final simTop = tester.getTopLeft(find.text('iOS シミュレータのキャッシュ・データ')).dy;
     final brewTop = tester.getTopLeft(find.text('Homebrew キャッシュ')).dy;
