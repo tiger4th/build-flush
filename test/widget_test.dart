@@ -7,6 +7,7 @@ import 'package:build_flush/models/cache_item.dart';
 import 'package:build_flush/screens/dashboard_screen.dart';
 import 'package:build_flush/services/cache_cleaner_service.dart';
 import 'package:build_flush/services/settings_service.dart';
+import 'package:build_flush/widgets/ecosystem_icon.dart';
 import 'package:build_flush/widgets/settings_dialog.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1127,6 +1128,111 @@ void main() {
       tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
       ThemeMode.system,
     );
+  });
+
+  testWidgets(
+      'Cards show ecosystem labels and filter bar supports ecosystem filtering and sorting',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    const gb = 1024 * 1024 * 1024;
+    final service = _FakeCacheCleanerService(
+      scanResults: {
+        CacheCategoryType.iosUnavailableSimulators: const ScanResult(
+          sizeBytes: 1 * gb,
+          exists: true,
+        ),
+        CacheCategoryType.iosSimulators: const ScanResult(
+          sizeBytes: 2 * gb,
+          exists: true,
+        ),
+        CacheCategoryType.homebrewCache: const ScanResult(
+          sizeBytes: 3 * gb,
+          exists: true,
+        ),
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(home: DashboardScreen(service: service)),
+    );
+    await tester.pumpAndSettle();
+
+    // カード左にエコシステムアイコン・ラベルを表示し、色は影響度カラーを維持
+    expect(find.text('Xcode'), findsNWidgets(2));
+    expect(find.text('CLI'), findsOneWidget);
+    expect(find.byIcon(Icons.apple), findsNWidgets(2));
+    expect(find.byIcon(Icons.terminal), findsOneWidget);
+    final appleIcon = tester.widget<Icon>(find.byIcon(Icons.apple).first);
+    expect(appleIcon.color, CleanupImpactLevel.recommended.color);
+    final simAppleIcon = tester.widget<Icon>(find.byIcon(Icons.apple).last);
+    expect(simAppleIcon.color, CleanupImpactLevel.caution.color);
+    final cliIcon = tester.widget<Icon>(find.byIcon(Icons.terminal));
+    expect(cliIcon.color, CleanupImpactLevel.recommended.color);
+    final cliLabel = tester.widget<Text>(find.text('CLI'));
+    expect(cliLabel.style?.color, Colors.black54);
+
+    // エコシステムフィルタで CLI のみに絞り込み
+    await tester.tap(find.byKey(const Key('ecosystem_filter_dropdown')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('CLI').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('クリーンアップ対象項目 (1 / 3)'), findsOneWidget);
+    expect(find.text('Homebrew キャッシュ'), findsOneWidget);
+    expect(find.text('iOS シミュレータのキャッシュ・データ'), findsNothing);
+
+    // 全エコシステムに戻す
+    await tester.tap(find.byKey(const Key('ecosystem_filter_dropdown')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全エコシステム').last);
+    await tester.pumpAndSettle();
+    expect(find.text('クリーンアップ対象項目 (3)'), findsOneWidget);
+
+    // ソートを「推奨度順」→「サイズ順」→「エコシステム順」へ切替
+    await tester.tap(find.text('推奨度順'));
+    await tester.pumpAndSettle();
+    expect(find.text('サイズ順'), findsOneWidget);
+
+    await tester.tap(find.text('サイズ順'));
+    await tester.pumpAndSettle();
+    expect(find.text('エコシステム順'), findsOneWidget);
+
+    final simTop = tester.getTopLeft(find.text('iOS シミュレータのキャッシュ・データ')).dy;
+    final brewTop = tester.getTopLeft(find.text('Homebrew キャッシュ')).dy;
+    expect(simTop, lessThan(brewTop));
+  });
+
+  testWidgets('Flutter ecosystem renders custom chevron logo instead of dash',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final service = _SingleProjectFakeService(
+      scanResults: const {},
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(home: DashboardScreen(service: service)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byIcon(Icons.flutter_dash), findsNothing);
+    final ecoIcon = tester.widget<EcosystemIcon>(
+      find.byWidgetPredicate(
+        (w) => w is EcosystemIcon && w.ecosystem == CacheEcosystem.flutter,
+      ),
+    );
+    expect(ecoIcon.color, CleanupImpactLevel.caution.color);
+    final customPaintFinder = find.descendant(
+      of: find.byWidget(ecoIcon),
+      matching: find.byType(CustomPaint),
+    );
+    expect(customPaintFinder, findsOneWidget);
+    expect(tester.getSize(customPaintFinder), const Size(20, 20));
   });
 }
 

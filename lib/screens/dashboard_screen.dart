@@ -16,12 +16,13 @@ import '../services/settings_service.dart';
 import '../widgets/cache_item_card.dart';
 import '../widgets/confirm_clean_dialog.dart';
 import '../widgets/dashboard_footer.dart';
+import '../widgets/ecosystem_icon.dart';
 import '../widgets/settings_dialog.dart';
 import '../widgets/storage_summary_header.dart';
 
 enum _BannerSeverity { success, warning, error }
 
-enum _SortMode { impactOrder, sizeDesc }
+enum _SortMode { impactOrder, sizeDesc, ecosystemOrder }
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({
@@ -63,6 +64,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
   String _searchQuery = '';
+  CacheEcosystem? _ecosystemFilter;
   CleanupImpactLevel? _impactFilter;
   bool _hideZeroSize = false;
   _SortMode _sortMode = _SortMode.impactOrder;
@@ -167,13 +169,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   bool get _hasActiveFilters =>
-      _searchQuery.trim().isNotEmpty || _impactFilter != null || _hideZeroSize;
+      _searchQuery.trim().isNotEmpty ||
+      _ecosystemFilter != null ||
+      _impactFilter != null ||
+      _hideZeroSize;
 
-  List<int> get _visibleItemIndices {
+  List<int> _visibleItemIndices(AppLocalizations l10n) {
     final query = _searchQuery.trim().toLowerCase();
     final indices = <int>[];
     for (int i = 0; i < _items.length; i++) {
       final item = _items[i];
+      if (_ecosystemFilter != null && item.ecosystem != _ecosystemFilter) {
+        continue;
+      }
       if (_impactFilter != null && item.impactLevel != _impactFilter) {
         continue;
       }
@@ -185,7 +193,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
         final matchesSubtitle = item.subtitle.toLowerCase().contains(query);
         final matchesHint =
             item.commandOrPathHint.toLowerCase().contains(query);
-        if (!matchesTitle && !matchesSubtitle && !matchesHint) {
+        final matchesEcosystem =
+            item.ecosystem.shortLabel.toLowerCase().contains(query) ||
+                item.ecosystem
+                    .localizedLabel(l10n)
+                    .toLowerCase()
+                    .contains(query);
+        if (!matchesTitle &&
+            !matchesSubtitle &&
+            !matchesHint &&
+            !matchesEcosystem) {
           continue;
         }
       }
@@ -200,6 +217,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
         if (cmp != 0) return cmp;
         return a.compareTo(b);
       });
+    } else if (_sortMode == _SortMode.ecosystemOrder) {
+      indices.sort((a, b) {
+        final cmp =
+            _items[a].ecosystem.index.compareTo(_items[b].ecosystem.index);
+        if (cmp != 0) return cmp;
+        return a.compareTo(b);
+      });
     }
     return indices;
   }
@@ -208,6 +232,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _searchController.clear();
     setState(() {
       _searchQuery = '';
+      _ecosystemFilter = null;
       _impactFilter = null;
       _hideZeroSize = false;
     });
@@ -771,7 +796,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     final allCleanableSelected = _items.where((e) => e.canClean).isNotEmpty &&
         _items.where((e) => e.canClean).every((e) => e.isSelected);
-    final visibleIndices = _visibleItemIndices;
+    final visibleIndices = _visibleItemIndices(l10n);
 
     return CallbackShortcuts(
       bindings: <ShortcutActivator, VoidCallback>{
@@ -1142,6 +1167,60 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             ),
           ),
+          Container(
+            height: 32,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              color:
+                  isDark ? Colors.white.withValues(alpha: 0.06) : Colors.white,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: borderColor),
+            ),
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<String>(
+                key: const Key('ecosystem_filter_dropdown'),
+                value: _ecosystemFilter?.name ?? 'all',
+                isDense: true,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: isDark ? Colors.white : Colors.black87,
+                ),
+                items: [
+                  DropdownMenuItem(
+                    value: 'all',
+                    child: Text(l10n.filterAllEcosystems),
+                  ),
+                  for (final eco in CacheEcosystem.values)
+                    DropdownMenuItem(
+                      value: eco.name,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          EcosystemIcon(
+                            ecosystem: eco,
+                            size: 14,
+                            color: isDark ? Colors.white70 : Colors.black54,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(eco.localizedLabel(l10n)),
+                        ],
+                      ),
+                    ),
+                ],
+                onChanged: (value) {
+                  setState(() {
+                    if (value == null || value == 'all') {
+                      _ecosystemFilter = null;
+                    } else {
+                      _ecosystemFilter = CacheEcosystem.values.firstWhere(
+                        (e) => e.name == value,
+                      );
+                    }
+                  });
+                },
+              ),
+            ),
+          ),
           for (final (level, label) in impactOptions)
             ChoiceChip(
               label: Text(label, style: const TextStyle(fontSize: 11.5)),
@@ -1163,16 +1242,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
           OutlinedButton.icon(
             onPressed: () {
               setState(() {
-                _sortMode = _sortMode == _SortMode.impactOrder
-                    ? _SortMode.sizeDesc
-                    : _SortMode.impactOrder;
+                _sortMode = switch (_sortMode) {
+                  _SortMode.impactOrder => _SortMode.sizeDesc,
+                  _SortMode.sizeDesc => _SortMode.ecosystemOrder,
+                  _SortMode.ecosystemOrder => _SortMode.impactOrder,
+                };
               });
             },
             icon: const Icon(CupertinoIcons.arrow_up_arrow_down, size: 12),
             label: Text(
-              _sortMode == _SortMode.impactOrder
-                  ? l10n.sortImpactOrder
-                  : l10n.sortSizeDesc,
+              switch (_sortMode) {
+                _SortMode.impactOrder => l10n.sortImpactOrder,
+                _SortMode.sizeDesc => l10n.sortSizeDesc,
+                _SortMode.ecosystemOrder => l10n.sortEcosystemOrder,
+              },
               style: const TextStyle(fontSize: 11.5),
             ),
             style: OutlinedButton.styleFrom(

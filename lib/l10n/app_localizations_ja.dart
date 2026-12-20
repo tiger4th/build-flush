@@ -139,6 +139,24 @@ class AppLocalizationsJa extends AppLocalizations {
   String get sortSizeDesc => 'サイズ順';
 
   @override
+  String get sortEcosystemOrder => 'エコシステム順';
+
+  @override
+  String get ecosystemXcode => 'Xcode';
+
+  @override
+  String get ecosystemAndroid => 'Android';
+
+  @override
+  String get ecosystemFlutter => 'Flutter';
+
+  @override
+  String get ecosystemCliTools => 'CLI';
+
+  @override
+  String get filterAllEcosystems => '全エコシステム';
+
+  @override
   String get emptyFilterResult => '条件に一致する項目がありません';
 
   @override

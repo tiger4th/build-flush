@@ -35,6 +35,94 @@ enum CacheCategoryType {
   nodePackageCache,
 }
 
+/// 対象キャッシュが属する開発エコシステム
+enum CacheEcosystem {
+  xcode,
+  android,
+  flutter,
+  cliTools,
+}
+
+extension CacheEcosystemExt on CacheEcosystem {
+  String get shortLabel {
+    switch (this) {
+      case CacheEcosystem.xcode:
+        return 'Xcode';
+      case CacheEcosystem.android:
+        return 'Android';
+      case CacheEcosystem.flutter:
+        return 'Flutter';
+      case CacheEcosystem.cliTools:
+        return 'CLI';
+    }
+  }
+
+  String localizedLabel(AppLocalizations l10n) {
+    switch (this) {
+      case CacheEcosystem.xcode:
+        return l10n.ecosystemXcode;
+      case CacheEcosystem.android:
+        return l10n.ecosystemAndroid;
+      case CacheEcosystem.flutter:
+        return l10n.ecosystemFlutter;
+      case CacheEcosystem.cliTools:
+        return l10n.ecosystemCliTools;
+    }
+  }
+
+  IconData get icon {
+    switch (this) {
+      case CacheEcosystem.xcode:
+        return Icons.apple;
+      case CacheEcosystem.android:
+        return Icons.android;
+      case CacheEcosystem.flutter:
+        return Icons.flutter_dash;
+      case CacheEcosystem.cliTools:
+        return Icons.terminal;
+    }
+  }
+}
+
+extension CacheCategoryTypeExt on CacheCategoryType {
+  CacheEcosystem get ecosystem {
+    switch (this) {
+      case CacheCategoryType.iosDeviceSupport:
+      case CacheCategoryType.iosUnavailableSimulators:
+      case CacheCategoryType.xcodeDocumentationCache:
+      case CacheCategoryType.xcodeLogs:
+      case CacheCategoryType.xcodeDerivedData:
+      case CacheCategoryType.xcodePreviews:
+      case CacheCategoryType.cocoapods:
+      case CacheCategoryType.cocoapodsRepos:
+      case CacheCategoryType.swiftPackageManager:
+      case CacheCategoryType.xcodeArchives:
+      case CacheCategoryType.iosSimulatorRuntimes:
+      case CacheCategoryType.iosSimulators:
+        return CacheEcosystem.xcode;
+      case CacheCategoryType.gradleWrapperDists:
+      case CacheCategoryType.gradleDaemonLogs:
+      case CacheCategoryType.androidStudioCache:
+      case CacheCategoryType.androidBuildCache:
+      case CacheCategoryType.gradle:
+      case CacheCategoryType.androidSdkNdk:
+      case CacheCategoryType.androidSdkSystemImages:
+      case CacheCategoryType.androidAvdCache:
+        return CacheEcosystem.android;
+      case CacheCategoryType.flutterDartToolBuild:
+      case CacheCategoryType.flutterAndroidGradleDirs:
+      case CacheCategoryType.pubCache:
+      case CacheCategoryType.flutterBuildDirs:
+      case CacheCategoryType.flutterPodsDirs:
+      case CacheCategoryType.fvmVersions:
+        return CacheEcosystem.flutter;
+      case CacheCategoryType.homebrewCache:
+      case CacheCategoryType.nodePackageCache:
+        return CacheEcosystem.cliTools;
+    }
+  }
+}
+
 /// 削除時の影響度・推奨度レベル
 enum CleanupImpactLevel {
   /// 🟢 推奨: 消しても現在の作業でほぼ再生成されず、デメリットがほぼ無い
@@ -240,7 +328,10 @@ class CacheItem {
   final CacheStatusTone statusTone;
   final String? errorMessage;
 
-  /// アイコンに使うアクセントカラーは影響度バッジの色と統一
+  /// この項目が属する開発エコシステム
+  CacheEcosystem get ecosystem => type.ecosystem;
+
+  /// アイコンと影響度バッジに使うアクセントカラー（影響度レベルの色と統一）
   Color get accentColor => impactLevel.color;
 
   /// 除外されていない実行対象の検出パス一覧

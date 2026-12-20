@@ -303,6 +303,42 @@ abstract class AppLocalizations {
   /// **'By Size'**
   String get sortSizeDesc;
 
+  /// No description provided for @sortEcosystemOrder.
+  ///
+  /// In en, this message translates to:
+  /// **'By Ecosystem'**
+  String get sortEcosystemOrder;
+
+  /// No description provided for @ecosystemXcode.
+  ///
+  /// In en, this message translates to:
+  /// **'Xcode'**
+  String get ecosystemXcode;
+
+  /// No description provided for @ecosystemAndroid.
+  ///
+  /// In en, this message translates to:
+  /// **'Android'**
+  String get ecosystemAndroid;
+
+  /// No description provided for @ecosystemFlutter.
+  ///
+  /// In en, this message translates to:
+  /// **'Flutter'**
+  String get ecosystemFlutter;
+
+  /// No description provided for @ecosystemCliTools.
+  ///
+  /// In en, this message translates to:
+  /// **'CLI'**
+  String get ecosystemCliTools;
+
+  /// No description provided for @filterAllEcosystems.
+  ///
+  /// In en, this message translates to:
+  /// **'All Ecosystems'**
+  String get filterAllEcosystems;
+
   /// No description provided for @emptyFilterResult.
   ///
   /// In en, this message translates to:

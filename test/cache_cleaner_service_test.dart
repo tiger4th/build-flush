@@ -1301,4 +1301,22 @@ void main() {
     );
     expect((await settingsService.load()).themeModeCode, isNull);
   });
+
+  test('all 28 categories map to expected ecosystems', () {
+    final counts = <CacheEcosystem, int>{};
+    for (final type in CacheCategoryType.values) {
+      counts.update(type.ecosystem, (v) => v + 1, ifAbsent: () => 1);
+    }
+
+    expect(CacheCategoryType.values.length, 28);
+    expect(counts[CacheEcosystem.xcode], 12);
+    expect(counts[CacheEcosystem.android], 8);
+    expect(counts[CacheEcosystem.flutter], 6);
+    expect(counts[CacheEcosystem.cliTools], 2);
+
+    expect(CacheCategoryType.xcodeDerivedData.ecosystem, CacheEcosystem.xcode);
+    expect(CacheCategoryType.androidAvdCache.ecosystem, CacheEcosystem.android);
+    expect(CacheCategoryType.flutterBuildDirs.ecosystem, CacheEcosystem.flutter);
+    expect(CacheCategoryType.homebrewCache.ecosystem, CacheEcosystem.cliTools);
+  });
 }

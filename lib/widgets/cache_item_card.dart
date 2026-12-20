@@ -6,6 +6,7 @@ import '../l10n/app_localizations.dart';
 import '../l10n/l10n_helper.dart';
 import '../models/cache_item.dart';
 import '../services/cache_category_catalog.dart';
+import 'ecosystem_icon.dart';
 
 /// キャッシュ項目 1 件分のカード（展開時の内訳一覧と個別選択にも対応）
 class CacheItemCard extends StatelessWidget {
@@ -97,20 +98,40 @@ class CacheItemCard extends StatelessWidget {
                         : null,
                   ),
                   const SizedBox(width: 8),
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: item.accentColor.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(
-                      item.icon,
-                      color: item.accentColor,
-                      size: 20,
+                  SizedBox(
+                    width: 48,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: item.accentColor.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: EcosystemIcon(
+                            ecosystem: item.ecosystem,
+                            color: item.accentColor,
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          item.ecosystem.shortLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: -0.1,
+                            color: isDark ? Colors.white54 : Colors.black54,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(width: 14),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,

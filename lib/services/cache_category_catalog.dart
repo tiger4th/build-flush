@@ -1,4 +1,3 @@
-import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:path/path.dart' as p;
 
 import '../l10n/app_localizations.dart';
@@ -102,7 +101,7 @@ List<CacheItem> createInitialCacheItems({
       commandOrPathHint: '~/Library/Developer/Xcode/iOS DeviceSupport',
       targetPath:
           p.join(homePath, 'Library/Developer/Xcode/iOS DeviceSupport'),
-      icon: CupertinoIcons.memories,
+      icon: CacheCategoryType.iosDeviceSupport.ecosystem.icon,
       impactLevel: CleanupImpactLevel.recommended,
     ),
     CacheItem(
@@ -112,7 +111,7 @@ List<CacheItem> createInitialCacheItems({
       commandOrPathHint:
           'xcrun simctl delete unavailable + ~/Library/Developer/CoreSimulator/Caches',
       targetPath: p.join(homePath, 'Library/Developer/CoreSimulator/Caches'),
-      icon: CupertinoIcons.trash_slash_fill,
+      icon: CacheCategoryType.iosUnavailableSimulators.ecosystem.icon,
       impactLevel: CleanupImpactLevel.recommended,
     ),
     CacheItem(
@@ -121,7 +120,7 @@ List<CacheItem> createInitialCacheItems({
       subtitle: t.catGradleWrapperDistsSubtitle,
       commandOrPathHint: '~/.gradle/wrapper/dists',
       targetPath: p.join(homePath, '.gradle/wrapper/dists'),
-      icon: CupertinoIcons.tray_full_fill,
+      icon: CacheCategoryType.gradleWrapperDists.ecosystem.icon,
       impactLevel: CleanupImpactLevel.recommended,
     ),
     CacheItem(
@@ -130,7 +129,7 @@ List<CacheItem> createInitialCacheItems({
       subtitle: t.catGradleDaemonLogsSubtitle,
       commandOrPathHint: '~/.gradle/daemon',
       targetPath: p.join(homePath, '.gradle/daemon'),
-      icon: CupertinoIcons.doc_plaintext,
+      icon: CacheCategoryType.gradleDaemonLogs.ecosystem.icon,
       impactLevel: CleanupImpactLevel.recommended,
     ),
     CacheItem(
@@ -140,7 +139,7 @@ List<CacheItem> createInitialCacheItems({
       commandOrPathHint:
           '~/Library/Caches/Google/AndroidStudio*, ~/Library/Logs/Google/AndroidStudio*',
       targetPath: p.join(homePath, 'Library/Caches/Google'),
-      icon: CupertinoIcons.wrench_fill,
+      icon: CacheCategoryType.androidStudioCache.ecosystem.icon,
       impactLevel: CleanupImpactLevel.recommended,
     ),
     CacheItem(
@@ -153,7 +152,7 @@ List<CacheItem> createInitialCacheItems({
         homePath,
         'Library/Caches/com.apple.dt.XCode/DocumentationCache',
       ),
-      icon: CupertinoIcons.book_fill,
+      icon: CacheCategoryType.xcodeDocumentationCache.ecosystem.icon,
       impactLevel: CleanupImpactLevel.recommended,
     ),
     CacheItem(
@@ -164,7 +163,7 @@ List<CacheItem> createInitialCacheItems({
           '~/Library/Developer/Xcode/iOS Device Logs, ~/Library/Logs/CoreSimulator',
       targetPath:
           p.join(homePath, 'Library/Developer/Xcode/iOS Device Logs'),
-      icon: CupertinoIcons.doc_text_fill,
+      icon: CacheCategoryType.xcodeLogs.ecosystem.icon,
       impactLevel: CleanupImpactLevel.recommended,
     ),
     CacheItem(
@@ -173,7 +172,7 @@ List<CacheItem> createInitialCacheItems({
       subtitle: t.catHomebrewCacheSubtitle,
       commandOrPathHint: 'brew cleanup -s (~/Library/Caches/Homebrew)',
       targetPath: p.join(homePath, 'Library/Caches/Homebrew'),
-      icon: CupertinoIcons.bag_fill,
+      icon: CacheCategoryType.homebrewCache.ecosystem.icon,
       impactLevel: CleanupImpactLevel.recommended,
     ),
 
@@ -184,7 +183,7 @@ List<CacheItem> createInitialCacheItems({
       subtitle: t.catXcodeDerivedDataSubtitle,
       commandOrPathHint: '~/Library/Developer/Xcode/DerivedData/*',
       targetPath: p.join(homePath, 'Library/Developer/Xcode/DerivedData'),
-      icon: CupertinoIcons.hammer_fill,
+      icon: CacheCategoryType.xcodeDerivedData.ecosystem.icon,
       impactLevel: CleanupImpactLevel.rebuildNeeded,
     ),
     CacheItem(
@@ -197,7 +196,7 @@ List<CacheItem> createInitialCacheItems({
         homePath,
         'Library/Developer/Xcode/UserData/Previews/Simulator Devices',
       ),
-      icon: CupertinoIcons.wand_stars,
+      icon: CacheCategoryType.xcodePreviews.ecosystem.icon,
       impactLevel: CleanupImpactLevel.rebuildNeeded,
     ),
     CacheItem(
@@ -206,7 +205,7 @@ List<CacheItem> createInitialCacheItems({
       subtitle: t.catAndroidBuildCacheSubtitle,
       commandOrPathHint: '~/.android/cache, ~/.android/build-cache',
       targetPath: p.join(homePath, '.android/cache'),
-      icon: CupertinoIcons.bolt_fill,
+      icon: CacheCategoryType.androidBuildCache.ecosystem.icon,
       impactLevel: CleanupImpactLevel.rebuildNeeded,
     ),
     CacheItem(
@@ -221,7 +220,7 @@ List<CacheItem> createInitialCacheItems({
       ),
       targetPath: primaryProjectRoot,
       targetPaths: normalizedProjectRoots,
-      icon: CupertinoIcons.wrench,
+      icon: CacheCategoryType.flutterDartToolBuild.ecosystem.icon,
       impactLevel: CleanupImpactLevel.rebuildNeeded,
     ),
     CacheItem(
@@ -236,7 +235,7 @@ List<CacheItem> createInitialCacheItems({
       ),
       targetPath: primaryProjectRoot,
       targetPaths: normalizedProjectRoots,
-      icon: CupertinoIcons.gear_alt,
+      icon: CacheCategoryType.flutterAndroidGradleDirs.ecosystem.icon,
       impactLevel: CleanupImpactLevel.rebuildNeeded,
     ),
 
@@ -247,7 +246,7 @@ List<CacheItem> createInitialCacheItems({
       subtitle: t.catCocoapodsSubtitle,
       commandOrPathHint: 'pod cache clean --all / ~/Library/Caches/CocoaPods',
       targetPath: p.join(homePath, 'Library/Caches/CocoaPods'),
-      icon: CupertinoIcons.cube_box_fill,
+      icon: CacheCategoryType.cocoapods.ecosystem.icon,
       impactLevel: CleanupImpactLevel.redownloadNeeded,
     ),
     CacheItem(
@@ -256,7 +255,7 @@ List<CacheItem> createInitialCacheItems({
       subtitle: t.catCocoapodsReposSubtitle,
       commandOrPathHint: '~/.cocoapods/repos/*',
       targetPath: p.join(homePath, '.cocoapods/repos'),
-      icon: CupertinoIcons.archivebox,
+      icon: CacheCategoryType.cocoapodsRepos.ecosystem.icon,
       impactLevel: CleanupImpactLevel.redownloadNeeded,
     ),
     CacheItem(
@@ -265,7 +264,7 @@ List<CacheItem> createInitialCacheItems({
       subtitle: t.catSwiftPmSubtitle,
       commandOrPathHint: '~/Library/Caches/org.swift.swiftpm',
       targetPath: p.join(homePath, 'Library/Caches/org.swift.swiftpm'),
-      icon: CupertinoIcons.flame_fill,
+      icon: CacheCategoryType.swiftPackageManager.ecosystem.icon,
       impactLevel: CleanupImpactLevel.redownloadNeeded,
     ),
     CacheItem(
@@ -274,7 +273,7 @@ List<CacheItem> createInitialCacheItems({
       subtitle: t.catGradleSubtitle,
       commandOrPathHint: '~/.gradle/caches',
       targetPath: p.join(homePath, '.gradle/caches'),
-      icon: CupertinoIcons.gear_alt_fill,
+      icon: CacheCategoryType.gradle.ecosystem.icon,
       impactLevel: CleanupImpactLevel.redownloadNeeded,
     ),
     CacheItem(
@@ -283,7 +282,7 @@ List<CacheItem> createInitialCacheItems({
       subtitle: t.catPubCacheSubtitle,
       commandOrPathHint: 'dart pub cache clean -f (~/.pub-cache)',
       targetPath: p.join(homePath, '.pub-cache'),
-      icon: CupertinoIcons.layers_alt_fill,
+      icon: CacheCategoryType.pubCache.ecosystem.icon,
       impactLevel: CleanupImpactLevel.redownloadNeeded,
     ),
     CacheItem(
@@ -293,7 +292,7 @@ List<CacheItem> createInitialCacheItems({
       commandOrPathHint:
           '~/.npm/_cacache, ~/Library/Caches/Yarn, ~/Library/pnpm/store',
       targetPath: p.join(homePath, '.npm/_cacache'),
-      icon: CupertinoIcons.cube_fill,
+      icon: CacheCategoryType.nodePackageCache.ecosystem.icon,
       impactLevel: CleanupImpactLevel.redownloadNeeded,
     ),
 
@@ -310,7 +309,7 @@ List<CacheItem> createInitialCacheItems({
       ),
       targetPath: primaryProjectRoot,
       targetPaths: normalizedProjectRoots,
-      icon: CupertinoIcons.folder_fill_badge_minus,
+      icon: CacheCategoryType.flutterBuildDirs.ecosystem.icon,
       impactLevel: CleanupImpactLevel.caution,
     ),
     CacheItem(
@@ -325,7 +324,7 @@ List<CacheItem> createInitialCacheItems({
       ),
       targetPath: primaryProjectRoot,
       targetPaths: normalizedProjectRoots,
-      icon: CupertinoIcons.cube_box,
+      icon: CacheCategoryType.flutterPodsDirs.ecosystem.icon,
       impactLevel: CleanupImpactLevel.caution,
     ),
     CacheItem(
@@ -334,7 +333,7 @@ List<CacheItem> createInitialCacheItems({
       subtitle: t.catFvmVersionsSubtitle,
       commandOrPathHint: '~/fvm/versions/*',
       targetPath: p.join(homePath, 'fvm/versions'),
-      icon: CupertinoIcons.square_stack_3d_down_right_fill,
+      icon: CacheCategoryType.fvmVersions.ecosystem.icon,
       impactLevel: CleanupImpactLevel.caution,
     ),
     CacheItem(
@@ -343,7 +342,7 @@ List<CacheItem> createInitialCacheItems({
       subtitle: t.catXcodeArchivesSubtitle,
       commandOrPathHint: '~/Library/Developer/Xcode/Archives/*',
       targetPath: p.join(homePath, 'Library/Developer/Xcode/Archives'),
-      icon: CupertinoIcons.archivebox_fill,
+      icon: CacheCategoryType.xcodeArchives.ecosystem.icon,
       impactLevel: CleanupImpactLevel.caution,
     ),
     CacheItem(
@@ -352,7 +351,7 @@ List<CacheItem> createInitialCacheItems({
       subtitle: t.catIosSimulatorRuntimesSubtitle,
       commandOrPathHint: 'xcrun simctl runtime list / delete',
       targetPath: null,
-      icon: CupertinoIcons.tray_2_fill,
+      icon: CacheCategoryType.iosSimulatorRuntimes.ecosystem.icon,
       impactLevel: CleanupImpactLevel.caution,
     ),
     CacheItem(
@@ -363,7 +362,7 @@ List<CacheItem> createInitialCacheItems({
           'xcrun simctl erase all (~/Library/Developer/CoreSimulator/Devices)',
       targetPath:
           p.join(homePath, 'Library/Developer/CoreSimulator/Devices'),
-      icon: CupertinoIcons.device_phone_portrait,
+      icon: CacheCategoryType.iosSimulators.ecosystem.icon,
       impactLevel: CleanupImpactLevel.caution,
     ),
     CacheItem(
@@ -375,7 +374,7 @@ List<CacheItem> createInitialCacheItems({
         'ndk/*',
       ),
       targetPath: p.join(androidSdkPath, 'ndk'),
-      icon: CupertinoIcons.hammer,
+      icon: CacheCategoryType.androidSdkNdk.ecosystem.icon,
       impactLevel: CleanupImpactLevel.caution,
     ),
     CacheItem(
@@ -387,7 +386,7 @@ List<CacheItem> createInitialCacheItems({
         'system-images/*',
       ),
       targetPath: p.join(androidSdkPath, 'system-images'),
-      icon: CupertinoIcons.square_stack_3d_up_fill,
+      icon: CacheCategoryType.androidSdkSystemImages.ecosystem.icon,
       impactLevel: CleanupImpactLevel.caution,
     ),
     CacheItem(
@@ -396,7 +395,7 @@ List<CacheItem> createInitialCacheItems({
       subtitle: t.catAndroidAvdCacheSubtitle,
       commandOrPathHint: '~/.android/avd/*.avd/{snapshots, cache.img*}',
       targetPath: p.join(homePath, '.android/avd'),
-      icon: CupertinoIcons.device_phone_portrait,
+      icon: CacheCategoryType.androidAvdCache.ecosystem.icon,
       impactLevel: CleanupImpactLevel.caution,
     ),
   ];
