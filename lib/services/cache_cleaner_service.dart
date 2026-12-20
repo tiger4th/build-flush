@@ -2,10 +2,13 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
-import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:path/path.dart' as p;
 
 import '../models/cache_item.dart';
+import 'cache_category_catalog.dart';
+import 'file_system_operations.dart';
+import 'process_runner.dart';
+import 'version_comparator.dart' as vc;
 
 /// スキャン結果
 class ScanResult {
@@ -36,15 +39,18 @@ class CacheCleanerService {
     String? trashPath,
     this._isAndroidEmulatorRunning,
     this._detectRunningTools,
+    ProcessRunner? processRunner,
   })  : homePath = homePath ?? Platform.environment['HOME'] ?? '',
         _customAndroidSdkPath = androidSdkPath,
-        _customTrashPath = trashPath;
+        _customTrashPath = trashPath,
+        _processRunner = processRunner ?? defaultProcessRunner;
 
   final String homePath;
   final String? _customAndroidSdkPath;
   final String? _customTrashPath;
   final Future<bool> Function()? _isAndroidEmulatorRunning;
   final Future<Set<RunningDevTool>> Function()? _detectRunningTools;
+  final ProcessRunner _processRunner;
 
   /// ゴミ箱移動モード時の移動先ディレクトリ（未指定時は `~/.Trash`）
   String get trashPath => _customTrashPath ?? p.join(homePath, '.Trash');
@@ -79,7 +85,7 @@ class CacheCleanerService {
 
     final detected = <RunningDevTool>{};
     try {
-      final res = await Process.run('ps', ['-eo', 'args']);
+      final res = await _processRunner('ps', const ['-eo', 'args']);
       if (res.exitCode == 0) {
         detected.addAll(parseRunningDevToolsFromPs(res.stdout as String));
       }
@@ -132,7 +138,7 @@ class CacheCleanerService {
 
     _projectRootsScanCount++;
     final future = Isolate.run(
-      () => _findFlutterProjectRootsInIsolate(normalized),
+      () => findFlutterProjectRootsInIsolate(normalized),
     );
     _projectRootsInFlight[normalized] = future;
     try {
@@ -193,312 +199,15 @@ class CacheCleanerService {
 
   /// 初期のキャッシュ項目一覧を生成（推奨度順・全28項目）
   List<CacheItem> createInitialItems({String? customProjectsRoot}) {
-    final projectsRoot = customProjectsRoot ?? defaultProjectsRoot;
-    final resolvedAndroidSdkPath = androidSdkPath;
-    return [
-      // 🟢 推奨・再生成なし
-      CacheItem(
-        type: CacheCategoryType.iosDeviceSupport,
-        title: 'iOS DeviceSupport（古い実機シンボルデータ）',
-        subtitle: '接続した iOS 実機のシンボルキャッシュ（最新 1 バージョンは自動で保護）',
-        commandOrPathHint: '~/Library/Developer/Xcode/iOS DeviceSupport',
-        targetPath:
-            p.join(homePath, 'Library/Developer/Xcode/iOS DeviceSupport'),
-        icon: CupertinoIcons.memories,
-        impactLevel: CleanupImpactLevel.recommended,
-      ),
-      CacheItem(
-        type: CacheCategoryType.iosUnavailableSimulators,
-        title: '不要な iOS シミュレータ・古い dyld キャッシュ削除',
-        subtitle:
-            '使えない古いシミュレータの削除と古い dyld 共有キャッシュの掃除（最新 OS 分は自動保護）',
-        commandOrPathHint:
-            'xcrun simctl delete unavailable + ~/Library/Developer/CoreSimulator/Caches',
-        targetPath: p.join(homePath, 'Library/Developer/CoreSimulator/Caches'),
-        icon: CupertinoIcons.trash_slash_fill,
-        impactLevel: CleanupImpactLevel.recommended,
-      ),
-      CacheItem(
-        type: CacheCategoryType.gradleWrapperDists,
-        title: 'Gradle Wrapper（古い Gradle 本体バージョン）',
-        subtitle: '自動ダウンロードされた過去の Gradle 本体（最新 1 バージョンは自動で保護）',
-        commandOrPathHint: '~/.gradle/wrapper/dists',
-        targetPath: p.join(homePath, '.gradle/wrapper/dists'),
-        icon: CupertinoIcons.tray_full_fill,
-        impactLevel: CleanupImpactLevel.recommended,
-      ),
-      CacheItem(
-        type: CacheCategoryType.gradleDaemonLogs,
-        title: 'Gradle Daemon ログ（古いバージョン）',
-        subtitle: '過去の Gradle デーモン実行ログ（最新 1 バージョンは自動で保護）',
-        commandOrPathHint: '~/.gradle/daemon',
-        targetPath: p.join(homePath, '.gradle/daemon'),
-        icon: CupertinoIcons.doc_plaintext,
-        impactLevel: CleanupImpactLevel.recommended,
-      ),
-      CacheItem(
-        type: CacheCategoryType.androidStudioCache,
-        title: 'Android Studio 古いキャッシュ・ログ',
-        subtitle: '過去の Android Studio バージョンのキャッシュとログ（最新 1 バージョンは自動で保護）',
-        commandOrPathHint:
-            '~/Library/Caches/Google/AndroidStudio*, ~/Library/Logs/Google/AndroidStudio*',
-        targetPath: p.join(homePath, 'Library/Caches/Google'),
-        icon: CupertinoIcons.wrench_fill,
-        impactLevel: CleanupImpactLevel.recommended,
-      ),
-      CacheItem(
-        type: CacheCategoryType.xcodeDocumentationCache,
-        title: 'Xcode DocumentationCache',
-        subtitle: 'Xcode のオフラインドキュメントキャッシュ（最新 1 バージョンは自動で保護）',
-        commandOrPathHint:
-            '~/Library/Caches/com.apple.dt.XCode/DocumentationCache',
-        targetPath: p.join(
-          homePath,
-          'Library/Caches/com.apple.dt.XCode/DocumentationCache',
-        ),
-        icon: CupertinoIcons.book_fill,
-        impactLevel: CleanupImpactLevel.recommended,
-      ),
-      CacheItem(
-        type: CacheCategoryType.xcodeLogs,
-        title: 'Xcode / CoreSimulator ログ',
-        subtitle: '実機デバッグのクラッシュログやシミュレータ診断ログ',
-        commandOrPathHint:
-            '~/Library/Developer/Xcode/iOS Device Logs, ~/Library/Logs/CoreSimulator',
-        targetPath:
-            p.join(homePath, 'Library/Developer/Xcode/iOS Device Logs'),
-        icon: CupertinoIcons.doc_text_fill,
-        impactLevel: CleanupImpactLevel.recommended,
-      ),
-      CacheItem(
-        type: CacheCategoryType.homebrewCache,
-        title: 'Homebrew キャッシュ',
-        subtitle: 'brew install / upgrade でダウンロードされたボトル・アーカイブキャッシュ',
-        commandOrPathHint: 'brew cleanup -s (~/Library/Caches/Homebrew)',
-        targetPath: p.join(homePath, 'Library/Caches/Homebrew'),
-        icon: CupertinoIcons.bag_fill,
-        impactLevel: CleanupImpactLevel.recommended,
-      ),
-
-      // 🔵 次回ビルド時のみ再生成
-      CacheItem(
-        type: CacheCategoryType.xcodeDerivedData,
-        title: 'Xcode DerivedData',
-        subtitle: 'Xcode のビルド中間生成物・インデックスキャッシュ',
-        commandOrPathHint: '~/Library/Developer/Xcode/DerivedData/*',
-        targetPath: p.join(homePath, 'Library/Developer/Xcode/DerivedData'),
-        icon: CupertinoIcons.hammer_fill,
-        impactLevel: CleanupImpactLevel.rebuildNeeded,
-      ),
-      CacheItem(
-        type: CacheCategoryType.xcodePreviews,
-        title: 'Xcode Previews（SwiftUI プレビューキャッシュ）',
-        subtitle: 'SwiftUI Previews 用の専用シミュレータ・キャッシュデータ',
-        commandOrPathHint:
-            'xcrun simctl --set previews delete all + ~/Library/Developer/Xcode/UserData/Previews',
-        targetPath: p.join(
-          homePath,
-          'Library/Developer/Xcode/UserData/Previews/Simulator Devices',
-        ),
-        icon: CupertinoIcons.wand_stars,
-        impactLevel: CleanupImpactLevel.rebuildNeeded,
-      ),
-      CacheItem(
-        type: CacheCategoryType.androidBuildCache,
-        title: 'Android ビルドキャッシュ',
-        subtitle: '~/.android 配下のビルドキャッシュ（keystore・AVD 本体は対象外）',
-        commandOrPathHint: '~/.android/cache, ~/.android/build-cache',
-        targetPath: p.join(homePath, '.android/cache'),
-        icon: CupertinoIcons.bolt_fill,
-        impactLevel: CleanupImpactLevel.rebuildNeeded,
-      ),
-      CacheItem(
-        type: CacheCategoryType.flutterDartToolBuild,
-        title: 'Flutter プロジェクトの .dart_tool/build/',
-        subtitle: '指定フォルダ配下の build_runner 生成キャッシュ（package_config.json は保護）',
-        commandOrPathHint: p.join(
-          _shortenHome(projectsRoot),
-          '**/.dart_tool/build',
-        ),
-        targetPath: projectsRoot,
-        icon: CupertinoIcons.wrench,
-        impactLevel: CleanupImpactLevel.rebuildNeeded,
-      ),
-      CacheItem(
-        type: CacheCategoryType.flutterAndroidGradleDirs,
-        title: 'Flutter プロジェクトの android/.gradle/',
-        subtitle: '指定フォルダ配下の各プロジェクト固有の Android Gradle キャッシュ',
-        commandOrPathHint: p.join(
-          _shortenHome(projectsRoot),
-          '**/android/.gradle',
-        ),
-        targetPath: projectsRoot,
-        icon: CupertinoIcons.gear_alt,
-        impactLevel: CleanupImpactLevel.rebuildNeeded,
-      ),
-
-      // 🟠 パッケージ再取得が発生
-      CacheItem(
-        type: CacheCategoryType.cocoapods,
-        title: 'CocoaPods キャッシュ',
-        subtitle: 'Pod スペックおよびダウンロード済みライブラリのキャッシュ',
-        commandOrPathHint: 'pod cache clean --all / ~/Library/Caches/CocoaPods',
-        targetPath: p.join(homePath, 'Library/Caches/CocoaPods'),
-        icon: CupertinoIcons.cube_box_fill,
-        impactLevel: CleanupImpactLevel.redownloadNeeded,
-      ),
-      CacheItem(
-        type: CacheCategoryType.cocoapodsRepos,
-        title: 'CocoaPods Spec リポジトリキャッシュ',
-        subtitle: '~/.cocoapods/repos 内のローカル Spec リポジトリキャッシュ',
-        commandOrPathHint: '~/.cocoapods/repos/*',
-        targetPath: p.join(homePath, '.cocoapods/repos'),
-        icon: CupertinoIcons.archivebox,
-        impactLevel: CleanupImpactLevel.redownloadNeeded,
-      ),
-      CacheItem(
-        type: CacheCategoryType.swiftPackageManager,
-        title: 'Swift Package Manager (SPM) キャッシュ',
-        subtitle: 'Swift パッケージのリポジトリ・ビルドキャッシュ',
-        commandOrPathHint: '~/Library/Caches/org.swift.swiftpm',
-        targetPath: p.join(homePath, 'Library/Caches/org.swift.swiftpm'),
-        icon: CupertinoIcons.flame_fill,
-        impactLevel: CleanupImpactLevel.redownloadNeeded,
-      ),
-      CacheItem(
-        type: CacheCategoryType.gradle,
-        title: 'Android Gradle キャッシュ',
-        subtitle: 'Android ビルド時に蓄積された Gradle キャッシュデータ',
-        commandOrPathHint: '~/.gradle/caches',
-        targetPath: p.join(homePath, '.gradle/caches'),
-        icon: CupertinoIcons.gear_alt_fill,
-        impactLevel: CleanupImpactLevel.redownloadNeeded,
-      ),
-      CacheItem(
-        type: CacheCategoryType.pubCache,
-        title: 'Dart / Flutter パッケージキャッシュ',
-        subtitle: 'pub.dev から取得したパッケージのローカルキャッシュ',
-        commandOrPathHint: 'dart pub cache clean -f (~/.pub-cache)',
-        targetPath: p.join(homePath, '.pub-cache'),
-        icon: CupertinoIcons.layers_alt_fill,
-        impactLevel: CleanupImpactLevel.redownloadNeeded,
-      ),
-      CacheItem(
-        type: CacheCategoryType.nodePackageCache,
-        title: 'npm / Yarn / pnpm キャッシュ',
-        subtitle: 'Node.js パッケージマネージャ（npm・Yarn・pnpm）のキャッシュ一括削除',
-        commandOrPathHint:
-            '~/.npm/_cacache, ~/Library/Caches/Yarn, ~/Library/pnpm/store',
-        targetPath: p.join(homePath, '.npm/_cacache'),
-        icon: CupertinoIcons.cube_fill,
-        impactLevel: CleanupImpactLevel.redownloadNeeded,
-      ),
-
-      // 🔴 要確認（対象パス・履歴・データ初期化の確認が必要）
-      CacheItem(
-        type: CacheCategoryType.flutterBuildDirs,
-        title: 'Flutter プロジェクトの build/ ディレクトリ',
-        subtitle: '指定フォルダ配下の全 Flutter プロジェクトの build/ を一括検索・削除',
-        commandOrPathHint: p.join(
-          _shortenHome(projectsRoot),
-          '**/build',
-        ),
-        targetPath: projectsRoot,
-        icon: CupertinoIcons.folder_fill_badge_minus,
-        impactLevel: CleanupImpactLevel.caution,
-      ),
-      CacheItem(
-        type: CacheCategoryType.flutterPodsDirs,
-        title: 'Flutter プロジェクトの ios/Pods・macos/Pods',
-        subtitle: '指定フォルダ配下の Pods/ を一括検索・削除（次回 pod install で復元）',
-        commandOrPathHint: p.join(
-          _shortenHome(projectsRoot),
-          '**/{ios,macos}/Pods',
-        ),
-        targetPath: projectsRoot,
-        icon: CupertinoIcons.cube_box,
-        impactLevel: CleanupImpactLevel.caution,
-      ),
-      CacheItem(
-        type: CacheCategoryType.fvmVersions,
-        title: 'FVM（古い Flutter SDK バージョン）',
-        subtitle: '~/fvm/versions 内の過去 SDK バージョン（最新 1 件・default・チャンネル名は自動で保護）',
-        commandOrPathHint: '~/fvm/versions/*',
-        targetPath: p.join(homePath, 'fvm/versions'),
-        icon: CupertinoIcons.square_stack_3d_down_right_fill,
-        impactLevel: CleanupImpactLevel.caution,
-      ),
-      CacheItem(
-        type: CacheCategoryType.xcodeArchives,
-        title: 'Xcode Archives（過去のビルドアーカイブ）',
-        subtitle: '過去の .xcarchive ファイル群（最新のアーカイブ 1 件は自動で保護）',
-        commandOrPathHint: '~/Library/Developer/Xcode/Archives/*',
-        targetPath: p.join(homePath, 'Library/Developer/Xcode/Archives'),
-        icon: CupertinoIcons.archivebox_fill,
-        impactLevel: CleanupImpactLevel.caution,
-      ),
-      CacheItem(
-        type: CacheCategoryType.iosSimulatorRuntimes,
-        title: 'iOS シミュレータランタイム（古い OS イメージ）',
-        subtitle: '古いシミュレータ OS ランタイムを削除（各プラットフォーム最新 1 件・バンドル分は保護）',
-        commandOrPathHint: 'xcrun simctl runtime list / delete',
-        targetPath: null,
-        icon: CupertinoIcons.tray_2_fill,
-        impactLevel: CleanupImpactLevel.caution,
-      ),
-      CacheItem(
-        type: CacheCategoryType.iosSimulators,
-        title: 'iOS シミュレータのキャッシュ・データ',
-        subtitle: '全シミュレータを工場出荷状態にリセット (xcrun simctl erase all)',
-        commandOrPathHint:
-            'xcrun simctl erase all (~/Library/Developer/CoreSimulator/Devices)',
-        targetPath:
-            p.join(homePath, 'Library/Developer/CoreSimulator/Devices'),
-        icon: CupertinoIcons.device_phone_portrait,
-        impactLevel: CleanupImpactLevel.caution,
-      ),
-      CacheItem(
-        type: CacheCategoryType.androidSdkNdk,
-        title: 'Android SDK 古い NDK バージョン',
-        subtitle: '過去の NDK バージョンを削除（最新 1 件は保護・案件によっては再取得が発生）',
-        commandOrPathHint: p.join(
-          _shortenHome(resolvedAndroidSdkPath),
-          'ndk/*',
-        ),
-        targetPath: p.join(resolvedAndroidSdkPath, 'ndk'),
-        icon: CupertinoIcons.hammer,
-        impactLevel: CleanupImpactLevel.caution,
-      ),
-      CacheItem(
-        type: CacheCategoryType.androidSdkSystemImages,
-        title: 'Android SDK 未使用システムイメージ',
-        subtitle: '既存 AVD から参照されていないシステムイメージのみを削除（使用中イメージは保護）',
-        commandOrPathHint: p.join(
-          _shortenHome(resolvedAndroidSdkPath),
-          'system-images/*',
-        ),
-        targetPath: p.join(resolvedAndroidSdkPath, 'system-images'),
-        icon: CupertinoIcons.square_stack_3d_up_fill,
-        impactLevel: CleanupImpactLevel.caution,
-      ),
-      CacheItem(
-        type: CacheCategoryType.androidAvdCache,
-        title: 'Android エミュレータ (AVD) スナップショット・キャッシュ',
-        subtitle: 'AVD 内の snapshots・cache.img のみ削除（エミュレータ本体・アプリデータは保護）',
-        commandOrPathHint: '~/.android/avd/*.avd/{snapshots, cache.img*}',
-        targetPath: p.join(homePath, '.android/avd'),
-        icon: CupertinoIcons.device_phone_portrait,
-        impactLevel: CleanupImpactLevel.caution,
-      ),
-    ];
+    return createInitialCacheItems(
+      homePath: homePath,
+      androidSdkPath: androidSdkPath,
+      projectsRoot: customProjectsRoot ?? defaultProjectsRoot,
+    );
   }
 
-  String _shortenHome(String fullPath) {
-    if (homePath.isNotEmpty && fullPath.startsWith(homePath)) {
-      return '~${fullPath.substring(homePath.length)}';
-    }
-    return fullPath;
-  }
+  String _shortenHome(String fullPath) =>
+      shortenHomePath(fullPath, homePath: homePath);
 
   /// Node.js 系キャッシュの候補ディレクトリ一覧
   List<String> get _nodeCacheCandidatePaths => [
@@ -535,7 +244,7 @@ class CacheCleanerService {
   /// Mac 本体のストレージ使用状況を `df -k /` で取得
   Future<DiskSpaceInfo?> fetchDiskSpaceInfo() async {
     try {
-      final result = await Process.run('df', ['-k', '/']);
+      final result = await _processRunner('df', const ['-k', '/']);
       if (result.exitCode != 0) return null;
 
       final lines = (result.stdout as String).trim().split('\n');
@@ -853,7 +562,7 @@ class CacheCleanerService {
   /// `du -sk` を優先して高速計測し、失敗時は Isolate で再帰計測
   Future<int> _computeDirectorySize(String dirPath) async {
     try {
-      final result = await Process.run('du', ['-sk', dirPath]);
+      final result = await _processRunner('du', ['-sk', dirPath]);
       if (result.exitCode == 0) {
         final output = (result.stdout as String).trim();
         if (output.isNotEmpty) {
@@ -868,7 +577,7 @@ class CacheCleanerService {
       // フォールバックへ
     }
 
-    return Isolate.run(() => _calculateSizeInIsolate(dirPath));
+    return Isolate.run(() => calculateSizeInIsolate(dirPath));
   }
 
   /// `xcrun simctl runtime list -j` の JSON 出力から削除可能な古いランタイムを抽出
@@ -1721,164 +1430,11 @@ class CacheCleanerService {
   }
 
   /// 文字列中の数値トークンと非数値トークンを自然順比較（例: `23E247` < `23F79` < `23F100`）
-  static int compareNatural(String a, String b) {
-    final tokenRegex = RegExp(r'\d+|[^\d]+');
-    final aTokens = tokenRegex.allMatches(a).map((m) => m.group(0)!).toList();
-    final bTokens = tokenRegex.allMatches(b).map((m) => m.group(0)!).toList();
-
-    final len = aTokens.length < bTokens.length ? aTokens.length : bTokens.length;
-    for (int i = 0; i < len; i++) {
-      final at = aTokens[i];
-      final bt = bTokens[i];
-      final aIsNum = at.codeUnitAt(0) >= 48 && at.codeUnitAt(0) <= 57;
-      final bIsNum = bt.codeUnitAt(0) >= 48 && bt.codeUnitAt(0) <= 57;
-
-      if (aIsNum && bIsNum) {
-        final cmp = BigInt.parse(at).compareTo(BigInt.parse(bt));
-        if (cmp != 0) return cmp;
-        continue;
-      }
-
-      final lowerCmp = at.toLowerCase().compareTo(bt.toLowerCase());
-      if (lowerCmp != 0) return lowerCmp;
-      final exactCmp = at.compareTo(bt);
-      if (exactCmp != 0) return exactCmp;
-    }
-
-    return aTokens.length.compareTo(bTokens.length);
-  }
+  static int compareNatural(String a, String b) => vc.compareNatural(a, b);
 
   /// バージョン文字列を比較する
-  ///
-  /// - 数値バージョン部（`17.5` vs `17.5.1`）はゼロパディングで比較し、後ろのビルド番号に引きずられない
-  /// - プレリリース（`rc` / `pre` / `beta` / `alpha` / `dev` 等）は正式版より古い扱い
-  /// - 残余文字列（例: ` (21E247)` vs ` (21F79)`）は [compareNatural] で比較
-  static int compareVersionStrings(String a, String b) {
-    final aInfo = _parseVersionInfo(a);
-    final bInfo = _parseVersionInfo(b);
-
-    if (aInfo == null && bInfo == null) {
-      return compareNatural(a, b);
-    }
-    if (aInfo == null) return -1;
-    if (bInfo == null) return 1;
-
-    final maxLen = aInfo.coreNumbers.length > bInfo.coreNumbers.length
-        ? aInfo.coreNumbers.length
-        : bInfo.coreNumbers.length;
-    for (int i = 0; i < maxLen; i++) {
-      final av = i < aInfo.coreNumbers.length ? aInfo.coreNumbers[i] : BigInt.zero;
-      final bv = i < bInfo.coreNumbers.length ? bInfo.coreNumbers[i] : BigInt.zero;
-      final cmp = av.compareTo(bv);
-      if (cmp != 0) return cmp;
-    }
-
-    if (aInfo.preReleaseRank != bInfo.preReleaseRank) {
-      return aInfo.preReleaseRank.compareTo(bInfo.preReleaseRank);
-    }
-
-    final maxPreLen =
-        aInfo.preReleaseNumbers.length > bInfo.preReleaseNumbers.length
-            ? aInfo.preReleaseNumbers.length
-            : bInfo.preReleaseNumbers.length;
-    for (int i = 0; i < maxPreLen; i++) {
-      final av = i < aInfo.preReleaseNumbers.length
-          ? aInfo.preReleaseNumbers[i]
-          : BigInt.zero;
-      final bv = i < bInfo.preReleaseNumbers.length
-          ? bInfo.preReleaseNumbers[i]
-          : BigInt.zero;
-      final cmp = av.compareTo(bv);
-      if (cmp != 0) return cmp;
-    }
-
-    final restCmp = compareNatural(aInfo.rest, bInfo.rest);
-    if (restCmp != 0) return restCmp;
-
-    return compareNatural(a, b);
-  }
-
-  static final RegExp _versionCoreRegex = RegExp(r'(\d+(?:\.\d+)*)');
-  static final RegExp _preReleaseTagFirstRegex = RegExp(
-    r'^[-_.+](alpha|beta|rc|pre|preview|milestone|dev|snapshot)(?:[-_.]?(\d+(?:\.\d+)*))?',
-    caseSensitive: false,
-  );
-  static final RegExp _preReleaseNumberFirstRegex = RegExp(
-    r'^[-](\d+(?:\.\d+)*)\.(pre|dev|beta|alpha|rc)(?=$|[^a-zA-Z])',
-    caseSensitive: false,
-  );
-
-  static int _preReleaseRankForTag(String tag) {
-    switch (tag.toLowerCase()) {
-      case 'rc':
-        return 5;
-      case 'pre':
-      case 'preview':
-        return 4;
-      case 'beta':
-        return 3;
-      case 'milestone':
-        return 2;
-      case 'alpha':
-        return 1;
-      case 'dev':
-      case 'snapshot':
-        return 0;
-      default:
-        return 0;
-    }
-  }
-
-  static ({
-    List<BigInt> coreNumbers,
-    int preReleaseRank,
-    List<BigInt> preReleaseNumbers,
-    String rest,
-  })? _parseVersionInfo(String input) {
-    final coreMatch = _versionCoreRegex.firstMatch(input);
-    if (coreMatch == null) return null;
-
-    final coreNumbers = coreMatch
-        .group(1)!
-        .split('.')
-        .map(BigInt.parse)
-        .toList();
-    final rest = input.substring(coreMatch.end);
-
-    final tagFirst = _preReleaseTagFirstRegex.firstMatch(rest);
-    if (tagFirst != null) {
-      final tag = tagFirst.group(1)!;
-      final numPart = tagFirst.group(2);
-      final preNumbers = (numPart != null && numPart.isNotEmpty)
-          ? numPart.split('.').map(BigInt.parse).toList()
-          : const <BigInt>[];
-      return (
-        coreNumbers: coreNumbers,
-        preReleaseRank: _preReleaseRankForTag(tag),
-        preReleaseNumbers: preNumbers,
-        rest: rest.substring(tagFirst.end),
-      );
-    }
-
-    final numFirst = _preReleaseNumberFirstRegex.firstMatch(rest);
-    if (numFirst != null) {
-      final numPart = numFirst.group(1)!;
-      final tag = numFirst.group(2)!;
-      return (
-        coreNumbers: coreNumbers,
-        preReleaseRank: _preReleaseRankForTag(tag),
-        preReleaseNumbers: numPart.split('.').map(BigInt.parse).toList(),
-        rest: rest.substring(numFirst.end),
-      );
-    }
-
-    return (
-      coreNumbers: coreNumbers,
-      preReleaseRank: 100, // プレリリースなし（正式版）
-      preReleaseNumbers: const <BigInt>[],
-      rest: rest,
-    );
-  }
+  static int compareVersionStrings(String a, String b) =>
+      vc.compareVersionStrings(a, b);
 
   /// 指定項目をクリーンアップ（削除 / ゴミ箱移動またはコマンド実行）
   Future<String> cleanItem(
@@ -2214,7 +1770,7 @@ class CacheCleanerService {
       return _isAndroidEmulatorRunning();
     }
     try {
-      final res = await Process.run('pgrep', ['-f', 'qemu-system']);
+      final res = await _processRunner('pgrep', const ['-f', 'qemu-system']);
       return res.exitCode == 0;
     } catch (_) {
       return false;
@@ -2231,7 +1787,7 @@ class CacheCleanerService {
     }
     final resolvedTrashPath = moveToTrash ? trashPath : null;
     return Isolate.run(
-      () => _deletePathsInIsolate(
+      () => deletePathsInIsolate(
         paths,
         moveToTrash: moveToTrash,
         trashPath: resolvedTrashPath,
@@ -2258,27 +1814,13 @@ class CacheCleanerService {
     bool moveToTrash = false,
   }) async {
     final resolvedTrashPath = moveToTrash ? trashPath : null;
-    return Isolate.run(() {
-      final dir = Directory(dirPath);
-      if (!dir.existsSync()) {
-        return (deletedCount: 0, skippedCount: 0);
-      }
-      int deletedCount = 0;
-      int skippedCount = 0;
-      for (final entity in dir.listSync(followLinks: false)) {
-        try {
-          if (moveToTrash && resolvedTrashPath != null) {
-            _moveEntityToTrashSync(entity, resolvedTrashPath);
-          } else {
-            entity.deleteSync(recursive: true);
-          }
-          deletedCount++;
-        } catch (_) {
-          skippedCount++;
-        }
-      }
-      return (deletedCount: deletedCount, skippedCount: skippedCount);
-    });
+    return Isolate.run(
+      () => deleteDirectoryContentsInIsolate(
+        dirPath,
+        moveToTrash: moveToTrash,
+        trashPath: resolvedTrashPath,
+      ),
+    );
   }
 
   Future<({int deletedCount, int skippedCount})>
@@ -2381,7 +1923,7 @@ class CacheCleanerService {
     ];
     final mergedPath = {...extraPaths, ...currentPath.split(':')}.join(':');
 
-    return Process.run(
+    return _processRunner(
       executable,
       arguments,
       environment: {
@@ -2390,180 +1932,4 @@ class CacheCleanerService {
       },
     );
   }
-}
-
-/// Isolate 用: ディレクトリサイズを再帰計算
-int _calculateSizeInIsolate(String dirPath) {
-  final dir = Directory(dirPath);
-  if (!dir.existsSync()) return 0;
-  int total = 0;
-  try {
-    for (final entity
-        in dir.listSync(recursive: true, followLinks: false)) {
-      if (entity is File) {
-        try {
-          total += entity.lengthSync();
-        } catch (_) {}
-      }
-    }
-  } catch (_) {}
-  return total;
-}
-
-/// ファイル・ディレクトリをゴミ箱フォルダへ移動する（同名衝突時はタイムスタンプ・連番を付与）
-void _moveEntityToTrashSync(FileSystemEntity entity, String trashDirPath) {
-  final trashDir = Directory(trashDirPath);
-  if (!trashDir.existsSync()) {
-    trashDir.createSync(recursive: true);
-  }
-
-  final baseName = p.basename(entity.path);
-  var destPath = p.join(trashDirPath, baseName);
-  if (FileSystemEntity.typeSync(destPath, followLinks: false) !=
-      FileSystemEntityType.notFound) {
-    final now = DateTime.now();
-    final stamp = '${now.year}'
-        '${now.month.toString().padLeft(2, '0')}'
-        '${now.day.toString().padLeft(2, '0')}'
-        '${now.hour.toString().padLeft(2, '0')}'
-        '${now.minute.toString().padLeft(2, '0')}'
-        '${now.second.toString().padLeft(2, '0')}';
-    final ext = p.extension(baseName);
-    final stem = ext.isNotEmpty
-        ? baseName.substring(0, baseName.length - ext.length)
-        : baseName;
-    int counter = 1;
-    do {
-      destPath = p.join(trashDirPath, '${stem}_${stamp}_$counter$ext');
-      counter++;
-    } while (FileSystemEntity.typeSync(destPath, followLinks: false) !=
-        FileSystemEntityType.notFound);
-  }
-
-  entity.renameSync(destPath);
-}
-
-/// Isolate 用: 複数パスを安全に削除またはゴミ箱移動（1 件失敗しても後続を続行）
-({int deletedCount, List<String> failedItems}) _deletePathsInIsolate(
-  List<String> paths, {
-  bool moveToTrash = false,
-  String? trashPath,
-}) {
-  int deletedCount = 0;
-  final failedItems = <String>[];
-
-  for (final targetPath in paths) {
-    final entityType = FileSystemEntity.typeSync(
-      targetPath,
-      followLinks: false,
-    );
-    if (entityType == FileSystemEntityType.notFound) {
-      continue;
-    }
-    try {
-      if (moveToTrash && trashPath != null) {
-        final FileSystemEntity entity;
-        if (entityType == FileSystemEntityType.directory) {
-          entity = Directory(targetPath);
-        } else if (entityType == FileSystemEntityType.file) {
-          entity = File(targetPath);
-        } else if (entityType == FileSystemEntityType.link) {
-          entity = Link(targetPath);
-        } else {
-          continue;
-        }
-        _moveEntityToTrashSync(entity, trashPath);
-      } else {
-        if (entityType == FileSystemEntityType.directory) {
-          Directory(targetPath).deleteSync(recursive: true);
-        } else if (entityType == FileSystemEntityType.file) {
-          File(targetPath).deleteSync();
-        } else if (entityType == FileSystemEntityType.link) {
-          Link(targetPath).deleteSync();
-        } else {
-          continue;
-        }
-      }
-      deletedCount++;
-    } on FileSystemException catch (e) {
-      final reason = e.osError?.message ?? e.message;
-      failedItems.add('${p.basename(targetPath)} ($reason)');
-    } catch (e) {
-      failedItems.add('${p.basename(targetPath)} ($e)');
-    }
-  }
-
-  return (deletedCount: deletedCount, failedItems: failedItems);
-}
-
-/// Isolate 用: 指定ルート配下の Flutter プロジェクト（`pubspec.yaml` + `.dart_tool`/`.metadata`/`pubspec.lock`）ルート一覧を検索
-List<String> _findFlutterProjectRootsInIsolate(String rootPath) {
-  final rootDir = Directory(rootPath);
-  if (!rootDir.existsSync()) return const [];
-
-  // 現在実行中のこのアプリ自身のバイナリが含まれるプロジェクトは誤削除防止のため除外
-  final runningExecutable = Platform.resolvedExecutable;
-
-  final foundRoots = <String>[];
-  const ignoredDirNames = {
-    '.git',
-    '.dart_tool',
-    '.gradle',
-    '.idea',
-    '.vscode',
-    'build',
-    'node_modules',
-    'Pods',
-    'Library',
-    'Applications',
-    '.Trash',
-  };
-
-  void walk(Directory current, int depth) {
-    if (depth > 6) return;
-
-    List<FileSystemEntity> children;
-    try {
-      children = current.listSync(followLinks: false);
-    } catch (_) {
-      return;
-    }
-
-    bool hasPubspec = false;
-    bool hasFlutterOrDartMarker = false;
-    final subDirs = <Directory>[];
-
-    for (final child in children) {
-      final base = p.basename(child.path);
-      if (child is File) {
-        if (base == 'pubspec.yaml') {
-          hasPubspec = true;
-        } else if (base == '.metadata' || base == 'pubspec.lock') {
-          hasFlutterOrDartMarker = true;
-        }
-      } else if (child is Directory) {
-        if (base == '.dart_tool') {
-          hasFlutterOrDartMarker = true;
-        } else if (!base.startsWith('.') && !ignoredDirNames.contains(base)) {
-          subDirs.add(child);
-        }
-      }
-    }
-
-    if (hasPubspec && hasFlutterOrDartMarker) {
-      final isRunningProject = runningExecutable.startsWith(
-        '${current.path}${Platform.pathSeparator}',
-      );
-      if (!isRunningProject) {
-        foundRoots.add(current.path);
-      }
-    }
-
-    for (final sub in subDirs) {
-      walk(sub, depth + 1);
-    }
-  }
-
-  walk(rootDir, 0);
-  return foundRoots;
 }

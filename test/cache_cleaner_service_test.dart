@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:build_flush/models/app_settings.dart';
 import 'package:build_flush/models/cache_item.dart';
+import 'package:build_flush/services/cache_category_catalog.dart';
 import 'package:build_flush/services/cache_cleaner_service.dart';
 import 'package:build_flush/services/settings_service.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -776,5 +777,268 @@ void main() {
       '/Applications/Safari.app/Contents/MacOS/Safari\n',
     );
     expect(empty, isEmpty);
+  });
+
+  test('fetchDiskSpaceInfo parses df -k / output and returns null on failure',
+      () async {
+    final okService = CacheCleanerService(
+      homePath: tempHome.path,
+      androidSdkPath: fakeSdkPath,
+      processRunner: (executable, arguments, {environment}) async {
+        expect(executable, 'df');
+        expect(arguments, ['-k', '/']);
+        return ProcessResult(
+          1,
+          0,
+          'Filesystem 1024-blocks Used Available Capacity iused ifree %iused Mounted on\n'
+              '/dev/disk3s1 488245288 244122644 195298115 56% 123 456 0% /\n',
+          '',
+        );
+      },
+    );
+    final info = await okService.fetchDiskSpaceInfo();
+    expect(info, isNotNull);
+    expect(info!.totalBytes, 488245288 * 1024);
+    expect(info.availableBytes, 195298115 * 1024);
+
+    final failService = CacheCleanerService(
+      homePath: tempHome.path,
+      androidSdkPath: fakeSdkPath,
+      processRunner: (executable, arguments, {environment}) async {
+        return ProcessResult(2, 1, '', 'error');
+      },
+    );
+    expect(await failService.fetchDiskSpaceInfo(), isNull);
+
+    final malformedService = CacheCleanerService(
+      homePath: tempHome.path,
+      androidSdkPath: fakeSdkPath,
+      processRunner: (executable, arguments, {environment}) async {
+        return ProcessResult(3, 0, 'invalid output', '');
+      },
+    );
+    expect(await malformedService.fetchDiskSpaceInfo(), isNull);
+  });
+
+  test('iosSimulators cleanItem shuts down then erases and throws on failure',
+      () async {
+    final calls = <String>[];
+    final okService = CacheCleanerService(
+      homePath: tempHome.path,
+      androidSdkPath: fakeSdkPath,
+      processRunner: (executable, arguments, {environment}) async {
+        calls.add('$executable ${arguments.join(' ')}');
+        return ProcessResult(1, 0, '', '');
+      },
+    );
+
+    final item = _itemByType(okService, CacheCategoryType.iosSimulators);
+    await okService.cleanItem(item);
+    expect(
+      calls,
+      ['xcrun simctl shutdown all', 'xcrun simctl erase all'],
+    );
+
+    final failService = CacheCleanerService(
+      homePath: tempHome.path,
+      androidSdkPath: fakeSdkPath,
+      processRunner: (executable, arguments, {environment}) async {
+        if (arguments.contains('erase')) {
+          return ProcessResult(2, 1, '', 'device locked');
+        }
+        return ProcessResult(1, 0, '', '');
+      },
+    );
+    await expectLater(
+      failService.cleanItem(item),
+      throwsA(isA<Exception>()),
+    );
+  });
+
+  test(
+      'iosUnavailableSimulators records overlap bytes and throws when cmd fails with zero deletions',
+      () async {
+    const udid = '11111111-2222-3333-4444-555555555555';
+    final devDir = p.join(
+      tempHome.path,
+      'Library/Developer/CoreSimulator/Devices/$udid',
+    );
+    _writeSizedFile(p.join(devDir, 'data.bin'), 4096);
+
+    final cachesDir =
+        p.join(tempHome.path, 'Library/Developer/CoreSimulator/Caches');
+    Directory(cachesDir).createSync(recursive: true);
+
+    final mockService = CacheCleanerService(
+      homePath: tempHome.path,
+      androidSdkPath: fakeSdkPath,
+      processRunner: (executable, arguments, {environment}) async {
+        if (executable == 'xcrun' && arguments.contains('list')) {
+          return ProcessResult(
+            1,
+            0,
+            '== Devices ==\n    iPhone 14 ($udid) (Shutdown) (unavailable, runtime profile not found)\n',
+            '',
+          );
+        }
+        if (executable == 'xcrun' && arguments.contains('delete')) {
+          return ProcessResult(2, 1, '', 'simctl unavailable error');
+        }
+        return ProcessResult(3, 1, '', '');
+      },
+    );
+
+    final item =
+        _itemByType(mockService, CacheCategoryType.iosUnavailableSimulators);
+    final scan = await mockService.scanItem(item);
+    expect(scan.sizeBytes, 4096);
+    expect(
+      scan.overlappingBytesByType[CacheCategoryType.iosSimulators],
+      4096,
+    );
+
+    await expectLater(
+      mockService.cleanItem(item.copyWith(discoveredPaths: const [])),
+      throwsA(isA<Exception>()),
+    );
+  });
+
+  test('pubCache cleanItem uses CLI first and falls back to directory deletion',
+      () async {
+    final pubCacheDir = p.join(tempHome.path, '.pub-cache');
+    final sampleFile = p.join(pubCacheDir, 'hosted/pkg.bin');
+    _writeSizedFile(sampleFile, 1024);
+
+    final cliOkService = CacheCleanerService(
+      homePath: tempHome.path,
+      androidSdkPath: fakeSdkPath,
+      processRunner: (executable, arguments, {environment}) async {
+        expect(executable, 'dart');
+        expect(arguments, ['pub', 'cache', 'clean', '-f']);
+        return ProcessResult(1, 0, '', '');
+      },
+    );
+    final item = _itemByType(cliOkService, CacheCategoryType.pubCache);
+    await cliOkService.cleanItem(item);
+    // コマンド成功時は直接ディレクトリ削除にフォールバックしない
+    expect(File(sampleFile).existsSync(), isTrue);
+
+    final cliFailService = CacheCleanerService(
+      homePath: tempHome.path,
+      androidSdkPath: fakeSdkPath,
+      processRunner: (executable, arguments, {environment}) async {
+        return ProcessResult(2, 1, '', 'dart not found');
+      },
+    );
+    await cliFailService.cleanItem(item);
+    // コマンド失敗時はフォールバックで中身が削除される
+    expect(Directory(pubCacheDir).listSync(), isEmpty);
+  });
+
+  test('detectRunningDevTools parses mocked ps output via ProcessRunner',
+      () async {
+    final mockService = CacheCleanerService(
+      homePath: tempHome.path,
+      androidSdkPath: fakeSdkPath,
+      processRunner: (executable, arguments, {environment}) async {
+        expect(executable, 'ps');
+        expect(arguments, ['-eo', 'args']);
+        return ProcessResult(
+          1,
+          0,
+          '/Applications/Xcode.app/Contents/MacOS/Xcode\n'
+              'java org.gradle.launcher.daemon.bootstrap.GradleDaemon\n',
+          '',
+        );
+      },
+    );
+
+    final detected = await mockService.detectRunningDevTools();
+    expect(
+      detected,
+      equals({RunningDevTool.xcode, RunningDevTool.gradleDaemon}),
+    );
+  });
+
+  test('cache_category_catalog builds commands and related rescans accurately',
+      () {
+    const home = '/Users/dev';
+    const runtimeItem = CacheItem(
+      type: CacheCategoryType.iosSimulatorRuntimes,
+      title: 'ランタイム',
+      subtitle: '',
+      commandOrPathHint: '',
+      icon: CupertinoIcons.tray_2_fill,
+      impactLevel: CleanupImpactLevel.caution,
+      discoveredPaths: ['RT-1'],
+      discoveredPathLabels: {'RT-1': 'iphonesimulator 17.5 (21F79) - 7.00 GB'},
+    );
+    expect(
+      buildCleanupCommandsForItem(
+        runtimeItem,
+        homePath: home,
+        moveToTrash: false,
+      ),
+      [
+        'xcrun simctl shutdown all',
+        '# iphonesimulator 17.5 (21F79) - 7.00 GB',
+        'xcrun simctl runtime delete RT-1',
+      ],
+    );
+
+    const buildItem = CacheItem(
+      type: CacheCategoryType.flutterBuildDirs,
+      title: 'build',
+      subtitle: '',
+      commandOrPathHint: '',
+      icon: CupertinoIcons.folder,
+      impactLevel: CleanupImpactLevel.caution,
+      discoveredPaths: ['/Users/dev/git/app/build'],
+    );
+    expect(
+      buildCleanupCommandsForItem(
+        buildItem,
+        homePath: home,
+        moveToTrash: false,
+      ),
+      ['rm -rf ~/git/app/build'],
+    );
+    expect(
+      buildCleanupCommandsForItem(
+        buildItem,
+        homePath: home,
+        moveToTrash: true,
+      ),
+      ['mv ~/git/app/build ~/.Trash/'],
+    );
+
+    const pubItem = CacheItem(
+      type: CacheCategoryType.pubCache,
+      title: 'pub',
+      subtitle: '',
+      commandOrPathHint: '',
+      targetPath: '/Users/dev/.pub-cache',
+      icon: CupertinoIcons.layers_alt_fill,
+      impactLevel: CleanupImpactLevel.redownloadNeeded,
+    );
+    expect(
+      buildCleanupCommandsForItem(
+        pubItem,
+        homePath: home,
+        moveToTrash: false,
+      ),
+      [
+        'dart pub cache clean -f',
+        '# コマンド失敗時のフォールバック: rm -rf ~/.pub-cache/*',
+      ],
+    );
+
+    expect(
+      relatedCategoriesToRescan(CacheCategoryType.iosSimulatorRuntimes),
+      {
+        CacheCategoryType.iosUnavailableSimulators,
+        CacheCategoryType.iosSimulators,
+      },
+    );
   });
 }

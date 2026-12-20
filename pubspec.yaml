@@ -1,5 +1,5 @@
 name: build_flush
-description: "A new Flutter project."
+description: "macOS 向け開発者キャッシュ（Xcode・iOS Simulator・CocoaPods・Gradle・Flutter 等）を安全に可視化・整理するデスクトップアプリ"
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
