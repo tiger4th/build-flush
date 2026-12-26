@@ -5,7 +5,7 @@
 [![Release](https://img.shields.io/github/v/release/tiger4th/build-flush?style=flat)](https://github.com/tiger4th/build-flush/releases/latest)
 [![CI](https://github.com/tiger4th/build-flush/actions/workflows/ci.yml/badge.svg)](https://github.com/tiger4th/build-flush/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/platform-macOS%2012%2B-lightgrey?style=flat&logo=apple)](https://github.com/tiger4th/build-flush/releases/latest)
-[![License](https://img.shields.io/github/license/tiger4th/build-flush?style=flat)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-blue?style=flat)](LICENSE)
 [![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=flat&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/tiger4th)
 
 macOS 上のモバイル / Flutter 開発で蓄積しやすいキャッシュ（Xcode・iOS Simulator・CocoaPods・SPM・Gradle・Android SDK・Flutter・Homebrew・Node.js）を安全に可視化・一括整理する Flutter デスクトップアプリです。
