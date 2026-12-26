@@ -19,6 +19,57 @@ int calculateSizeInIsolate(String dirPath) {
   return total;
 }
 
+/// ファイル・ディレクトリ・シンボリックリンクを別先へ再帰コピーする
+void _copyEntitySync(String srcPath, String destPath) {
+  final entityType = FileSystemEntity.typeSync(srcPath, followLinks: false);
+  switch (entityType) {
+    case FileSystemEntityType.file:
+      File(srcPath).copySync(destPath);
+    case FileSystemEntityType.link:
+      Link(destPath).createSync(Link(srcPath).targetSync());
+    case FileSystemEntityType.directory:
+      Directory(destPath).createSync(recursive: true);
+      for (final child in Directory(srcPath).listSync(followLinks: false)) {
+        _copyEntitySync(child.path, p.join(destPath, p.basename(child.path)));
+      }
+    default:
+      break;
+  }
+}
+
+/// 別ボリューム間の移動用: コピー完了後に元エントリを削除する
+void copyAndDeleteEntitySync(FileSystemEntity entity, String destPath) {
+  final srcPath = entity.path;
+  final entityType = FileSystemEntity.typeSync(srcPath, followLinks: false);
+  if (entityType == FileSystemEntityType.notFound) {
+    return;
+  }
+
+  try {
+    _copyEntitySync(srcPath, destPath);
+  } catch (_) {
+    try {
+      final destType = FileSystemEntity.typeSync(destPath, followLinks: false);
+      if (destType == FileSystemEntityType.directory) {
+        Directory(destPath).deleteSync(recursive: true);
+      } else if (destType == FileSystemEntityType.file) {
+        File(destPath).deleteSync();
+      } else if (destType == FileSystemEntityType.link) {
+        Link(destPath).deleteSync();
+      }
+    } catch (_) {}
+    rethrow;
+  }
+
+  if (entityType == FileSystemEntityType.directory) {
+    Directory(srcPath).deleteSync(recursive: true);
+  } else if (entityType == FileSystemEntityType.file) {
+    File(srcPath).deleteSync();
+  } else if (entityType == FileSystemEntityType.link) {
+    Link(srcPath).deleteSync();
+  }
+}
+
 /// ファイル・ディレクトリをゴミ箱フォルダへ移動する（同名衝突時はタイムスタンプ・連番を付与）
 void moveEntityToTrashSync(FileSystemEntity entity, String trashDirPath) {
   final trashDir = Directory(trashDirPath);
@@ -49,7 +100,16 @@ void moveEntityToTrashSync(FileSystemEntity entity, String trashDirPath) {
         FileSystemEntityType.notFound);
   }
 
-  entity.renameSync(destPath);
+  try {
+    entity.renameSync(destPath);
+  } on FileSystemException catch (e) {
+    // EXDEV (18): 別ボリューム間では rename が失敗するためコピー＋削除へフォールバック
+    if (e.osError?.errorCode == 18) {
+      copyAndDeleteEntitySync(entity, destPath);
+    } else {
+      rethrow;
+    }
+  }
 }
 
 /// Isolate 用: 複数パスを安全に削除またはゴミ箱移動（1 件失敗しても後続を続行）

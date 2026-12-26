@@ -2080,7 +2080,9 @@ class CacheCleanerService {
     final currentPath = Platform.environment['PATH'] ?? '/usr/bin:/bin';
     final extraPaths = [
       '/opt/homebrew/bin',
+      '/opt/homebrew/sbin',
       '/usr/local/bin',
+      '/usr/local/sbin',
       '/usr/bin',
       '/bin',
       '/usr/sbin',
@@ -2088,7 +2090,12 @@ class CacheCleanerService {
       if (homePath.isNotEmpty) p.join(homePath, '.pub-cache/bin'),
       if (homePath.isNotEmpty) p.join(homePath, 'fvm/default/bin'),
       if (homePath.isNotEmpty) p.join(homePath, 'development/flutter/bin'),
+      if (homePath.isNotEmpty) p.join(homePath, 'develop/flutter/bin'),
       if (homePath.isNotEmpty) p.join(homePath, 'flutter/bin'),
+      if (homePath.isNotEmpty) p.join(homePath, '.rbenv/shims'),
+      if (homePath.isNotEmpty) p.join(homePath, '.asdf/shims'),
+      if (homePath.isNotEmpty) p.join(homePath, '.local/share/mise/shims'),
+      if (homePath.isNotEmpty) p.join(homePath, '.volta/bin'),
     ];
     final mergedPath = {...extraPaths, ...currentPath.split(':')}.join(':');
 

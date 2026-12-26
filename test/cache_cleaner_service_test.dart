@@ -6,6 +6,7 @@ import 'package:build_flush/models/app_settings.dart';
 import 'package:build_flush/models/cache_item.dart';
 import 'package:build_flush/services/cache_category_catalog.dart';
 import 'package:build_flush/services/cache_cleaner_service.dart';
+import 'package:build_flush/services/file_system_operations.dart';
 import 'package:build_flush/services/settings_service.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1318,5 +1319,72 @@ void main() {
     expect(CacheCategoryType.androidAvdCache.ecosystem, CacheEcosystem.android);
     expect(CacheCategoryType.flutterBuildDirs.ecosystem, CacheEcosystem.flutter);
     expect(CacheCategoryType.homebrewCache.ecosystem, CacheEcosystem.cliTools);
+  });
+
+  test('cleanItem passes expanded GUI PATH entries to processRunner',
+      () async {
+    String? capturedPath;
+    final pathService = CacheCleanerService(
+      homePath: tempHome.path,
+      androidSdkPath: fakeSdkPath,
+      processRunner: (executable, arguments, {environment}) async {
+        capturedPath = environment?['PATH'];
+        return ProcessResult(0, 0, '', '');
+      },
+    );
+
+    final brewCacheDir = p.join(tempHome.path, 'Library/Caches/Homebrew');
+    Directory(brewCacheDir).createSync(recursive: true);
+    final brewItem = _itemByType(pathService, CacheCategoryType.homebrewCache)
+        .copyWith(targetPath: brewCacheDir);
+
+    await pathService.cleanItem(brewItem);
+
+    expect(capturedPath, isNotNull);
+    final pathEntries = capturedPath!.split(':').toSet();
+    expect(pathEntries, contains('/opt/homebrew/sbin'));
+    expect(pathEntries, contains('/usr/local/sbin'));
+    expect(pathEntries, contains(p.join(tempHome.path, 'develop/flutter/bin')));
+    expect(pathEntries, contains(p.join(tempHome.path, '.rbenv/shims')));
+    expect(pathEntries, contains(p.join(tempHome.path, '.asdf/shims')));
+    expect(
+      pathEntries,
+      contains(p.join(tempHome.path, '.local/share/mise/shims')),
+    );
+    expect(pathEntries, contains(p.join(tempHome.path, '.volta/bin')));
+  });
+
+  test('copyAndDeleteEntitySync copies nested dir/symlink and file then deletes source',
+      () {
+    final srcDir = Directory(p.join(tempHome.path, 'src_dir'));
+    final nestedFile = File(p.join(srcDir.path, 'sub/data.txt'));
+    nestedFile.parent.createSync(recursive: true);
+    nestedFile.writeAsStringSync('hello');
+
+    final srcLink = Link(p.join(srcDir.path, 'sub/link.txt'));
+    srcLink.createSync('data.txt');
+
+    final destDir = p.join(tempHome.path, 'dest_dir');
+    copyAndDeleteEntitySync(srcDir, destDir);
+
+    expect(srcDir.existsSync(), isFalse);
+    final copiedFile = File(p.join(destDir, 'sub/data.txt'));
+    expect(copiedFile.existsSync(), isTrue);
+    expect(copiedFile.readAsStringSync(), 'hello');
+    final copiedLink = Link(p.join(destDir, 'sub/link.txt'));
+    expect(
+      FileSystemEntity.typeSync(copiedLink.path, followLinks: false),
+      FileSystemEntityType.link,
+    );
+    expect(copiedLink.targetSync(), 'data.txt');
+
+    final srcFile = File(p.join(tempHome.path, 'single.txt'));
+    srcFile.writeAsStringSync('world');
+    final destFile = p.join(tempHome.path, 'dest_single.txt');
+    copyAndDeleteEntitySync(srcFile, destFile);
+
+    expect(srcFile.existsSync(), isFalse);
+    expect(File(destFile).existsSync(), isTrue);
+    expect(File(destFile).readAsStringSync(), 'world');
   });
 }
