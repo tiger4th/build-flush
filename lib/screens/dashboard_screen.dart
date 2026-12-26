@@ -32,6 +32,8 @@ class DashboardScreen extends StatefulWidget {
     this.settingsService,
     this.onLocaleCodeChanged,
     this.onThemeModeCodeChanged,
+    this.selectRecommendedOnInitialScan = false,
+    this.relocalizeItemsOnLocaleChange,
   });
 
   final bool autoScanOnInit;
@@ -39,6 +41,8 @@ class DashboardScreen extends StatefulWidget {
   final SettingsService? settingsService;
   final ValueChanged<String?>? onLocaleCodeChanged;
   final ValueChanged<String?>? onThemeModeCodeChanged;
+  final bool selectRecommendedOnInitialScan;
+  final bool? relocalizeItemsOnLocaleChange;
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
@@ -56,6 +60,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   int _batchProcessedCount = 0;
   int _batchTotalCount = 0;
   bool _cancelRequested = false;
+  bool _didInitialAutoSelect = false;
   String? _bannerMessage;
   _BannerSeverity _bannerSeverity = _BannerSeverity.success;
   String? _lastLocaleName;
@@ -94,8 +99,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (_lastLocaleName == l10n.localeName) return;
     _lastLocaleName = l10n.localeName;
 
-    // カスタムサービス注入時はテストのダミー文言を維持するため、標準サービス時のみ再ローカライズ
-    if (widget.service == null) {
+    // カスタムサービス注入時はテストのダミー文言を維持するため、明示指定がない限り標準サービス時のみ再ローカライズ
+    if (widget.relocalizeItemsOnLocaleChange ?? (widget.service == null)) {
       _items = relocalizeCacheItems(
         _items,
         homePath: _service.homePath,
@@ -296,6 +301,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
       _diskSpaceInfo = diskInfo;
       _runningTools = runningTools;
     });
+    if (widget.selectRecommendedOnInitialScan && !_didInitialAutoSelect) {
+      _didInitialAutoSelect = true;
+      _selectRecommendedItems();
+    }
   }
 
   Future<void> _scanIndices(
@@ -1114,13 +1123,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-      child: Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
+      child: SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 6,
+          children: [
+            Wrap(
+              spacing: 5,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
           SizedBox(
-            width: 210,
+            width: 170,
             height: 32,
             child: TextField(
               controller: _searchController,
@@ -1134,6 +1151,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   color: isDark ? Colors.white38 : Colors.black45,
                 ),
                 prefixIcon: const Icon(CupertinoIcons.search, size: 14),
+                prefixIconConstraints: const BoxConstraints(
+                  minWidth: 30,
+                  minHeight: 32,
+                ),
                 suffixIcon: _searchQuery.isNotEmpty
                     ? IconButton(
                         icon: const Icon(
@@ -1147,9 +1168,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         },
                       )
                     : null,
+                suffixIconConstraints: const BoxConstraints(
+                  minWidth: 28,
+                  minHeight: 32,
+                ),
                 isDense: true,
                 contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 8,
+                  horizontal: 6,
                   vertical: 6,
                 ),
                 filled: true,
@@ -1180,7 +1205,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 key: const Key('ecosystem_filter_dropdown'),
                 value: _ecosystemFilter?.name ?? 'all',
                 isDense: true,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
+                iconSize: 18,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
                 borderRadius: BorderRadius.circular(8),
                 focusColor: Colors.transparent,
                 style: TextStyle(
@@ -1227,20 +1253,32 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ChoiceChip(
               label: Text(label, style: const TextStyle(fontSize: 11.5)),
               selected: _impactFilter == level,
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+              labelPadding: const EdgeInsets.symmetric(horizontal: 4),
               visualDensity: VisualDensity.compact,
               materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
               onSelected: (_) => setState(() => _impactFilter = level),
             ),
-          FilterChip(
-            label: Text(
-              l10n.hideZeroSize,
-              style: const TextStyle(fontSize: 11.5),
+              ],
             ),
-            selected: _hideZeroSize,
-            visualDensity: VisualDensity.compact,
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            onSelected: (val) => setState(() => _hideZeroSize = val),
-          ),
+            Wrap(
+              spacing: 5,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                FilterChip(
+                  label: Text(
+                    l10n.hideZeroSize,
+                    style: const TextStyle(fontSize: 11.5),
+                  ),
+                  selected: _hideZeroSize,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                  labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  onSelected: (val) => setState(() => _hideZeroSize = val),
+                ),
           Container(
             height: 32,
             decoration: BoxDecoration(
@@ -1254,7 +1292,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 key: const Key('sort_mode_dropdown'),
                 value: _sortMode,
                 isDense: true,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
+                iconSize: 18,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
                 borderRadius: BorderRadius.circular(8),
                 focusColor: Colors.transparent,
                 style: TextStyle(
@@ -1275,7 +1314,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           size: 12,
                           color: isDark ? Colors.white70 : Colors.black54,
                         ),
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 4),
                         Text(label),
                       ],
                     ),
@@ -1302,7 +1341,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             ),
           ),
-        ],
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

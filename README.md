@@ -4,6 +4,14 @@
 
 A Flutter desktop app for macOS that safely inspects and cleans developer caches accumulated across mobile and Flutter development (Xcode, iOS Simulator, CocoaPods, SPM, Gradle, Android SDK, Flutter, Homebrew, and Node.js).
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dashboard-dark-en.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/dashboard-light-en.png">
+    <img src="docs/screenshots/dashboard-light-en.png" alt="BuildFlush Dashboard" width="840">
+  </picture>
+</p>
+
 ## Features
 
 - **Storage Usage Visualization**: Displays total and available Mac storage alongside detected developer caches (automatically deduplicating overlapping simulator sizes) and selected reclaimable space in a multi-segment bar.
@@ -20,6 +28,28 @@ A Flutter desktop app for macOS that safely inspects and cleans developer caches
 - **Persistent Settings**: Saves Trash Mode, keep-latest count, Flutter project root folders, language, and theme to `~/Library/Application Support/build_flush/settings.json`.
 - **Keyboard Shortcuts**: `⌘R` (rescan), `⌘A` (select all, outside search field), `⌘⌫` (open batch cleanup confirmation, outside search field).
 - **Progress & Cancellation**: Displays `X / N` progress during batch cleanup and lets you safely stop remaining items.
+
+## Screenshots
+
+### Confirmation Dialog (Command Preview)
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/confirm-dialog-dark-en.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/confirm-dialog-light-en.png">
+    <img src="docs/screenshots/confirm-dialog-light-en.png" alt="BuildFlush Confirmation Dialog" width="760">
+  </picture>
+</p>
+
+### Settings
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/settings-dark-en.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/settings-light-en.png">
+    <img src="docs/screenshots/settings-light-en.png" alt="BuildFlush Settings" width="760">
+  </picture>
+</p>
 
 ## Installation & First Launch (GitHub Releases)
 

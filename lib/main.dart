@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'l10n/app_localizations.dart';
 import 'screens/dashboard_screen.dart';
+import 'services/cache_cleaner_service.dart';
 import 'services/settings_service.dart';
 
 void main() {
@@ -12,15 +13,21 @@ class BuildFlushApp extends StatefulWidget {
   const BuildFlushApp({
     super.key,
     this.autoScanOnInit = true,
+    this.service,
     this.settingsService,
     this.locale,
     this.themeMode,
+    this.selectRecommendedOnInitialScan = false,
+    this.relocalizeItemsOnLocaleChange,
   });
 
   final bool autoScanOnInit;
+  final CacheCleanerService? service;
   final SettingsService? settingsService;
   final Locale? locale;
   final ThemeMode? themeMode;
+  final bool selectRecommendedOnInitialScan;
+  final bool? relocalizeItemsOnLocaleChange;
 
   @override
   State<BuildFlushApp> createState() => _BuildFlushAppState();
@@ -97,10 +104,13 @@ class _BuildFlushAppState extends State<BuildFlushApp> {
       ),
       home: DashboardScreen(
         autoScanOnInit: widget.autoScanOnInit,
+        service: widget.service,
         settingsService: widget.settingsService ??
             (widget.autoScanOnInit ? SettingsService() : null),
         onLocaleCodeChanged: _handleLocaleCodeChanged,
         onThemeModeCodeChanged: _handleThemeModeCodeChanged,
+        selectRecommendedOnInitialScan: widget.selectRecommendedOnInitialScan,
+        relocalizeItemsOnLocaleChange: widget.relocalizeItemsOnLocaleChange,
       ),
     );
   }

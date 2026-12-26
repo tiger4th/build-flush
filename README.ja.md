@@ -4,6 +4,14 @@
 
 macOS 上のモバイル / Flutter 開発で蓄積しやすいキャッシュ（Xcode・iOS Simulator・CocoaPods・SPM・Gradle・Android SDK・Flutter・Homebrew・Node.js）を安全に可視化・一括整理する Flutter デスクトップアプリです。
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dashboard-dark-ja.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/dashboard-light-ja.png">
+    <img src="docs/screenshots/dashboard-light-ja.png" alt="BuildFlush ダッシュボード" width="840">
+  </picture>
+</p>
+
 ## 主な機能
 
 - **ストレージ使用状況の可視化**: Mac 本体の総容量・空き容量と、検出済み開発キャッシュ（シミュレータ間の重複計上を自動排除）・選択中サイズの割合をマルチセグメントバーで表示します。
@@ -20,6 +28,28 @@ macOS 上のモバイル / Flutter 開発で蓄積しやすいキャッシュ（
 - **設定の永続化**: `~/Library/Application Support/build_flush/settings.json` にゴミ箱モード・保護件数・Flutter プロジェクト親フォルダ・表示言語・テーマを自動保存します。
 - **キーボードショートカット**: `⌘R`（再スキャン）、`⌘A`（すべて選択、検索欄フォーカス外）、`⌘⌫`（一括クリーンアップ確認、検索欄フォーカス外）。
 - **進捗表示と中断**: 一括実行中は `X / N` の進捗表示と「中断」ボタンで残りの処理を安全に停止できます。
+
+## スクリーンショット
+
+### 実行確認ダイアログ（コマンドプレビュー）
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/confirm-dialog-dark-ja.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/confirm-dialog-light-ja.png">
+    <img src="docs/screenshots/confirm-dialog-light-ja.png" alt="BuildFlush 実行確認ダイアログ" width="760">
+  </picture>
+</p>
+
+### 設定ダイアログ
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/settings-dark-ja.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/settings-light-ja.png">
+    <img src="docs/screenshots/settings-light-ja.png" alt="BuildFlush 設定ダイアログ" width="760">
+  </picture>
+</p>
 
 ## インストール・初回起動（GitHub Releases）
 

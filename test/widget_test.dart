@@ -1233,6 +1233,96 @@ void main() {
     expect(customPaintFinder, findsOneWidget);
     expect(tester.getSize(customPaintFinder), const Size(20, 20));
   });
+
+  testWidgets(
+      'English filter bar renders compactly and works at default window size (1024x760)',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1024, 760);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      const BuildFlushApp(
+        autoScanOnInit: false,
+        locale: Locale('en'),
+      ),
+    );
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+
+    // 検索ボックスの幅がコンパクト化され、左寄せになっていること
+    final searchFieldFinder = find.byType(TextField);
+    expect(searchFieldFinder, findsOneWidget);
+    expect(tester.getSize(searchFieldFinder).width, 170);
+    expect(tester.getTopLeft(searchFieldFinder).dx, 24);
+
+    // 全コントロールが表示されていること
+    expect(find.byKey(const Key('ecosystem_filter_dropdown')), findsOneWidget);
+    expect(find.byKey(const Key('sort_mode_dropdown')), findsOneWidget);
+    expect(find.text('All'), findsOneWidget);
+    expect(find.text('Recommended'), findsOneWidget);
+    expect(find.text('Rebuild'), findsOneWidget);
+    expect(find.text('Redownload'), findsOneWidget);
+    expect(find.text('Caution'), findsOneWidget);
+    expect(find.text('Hide 0 MB'), findsOneWidget);
+
+    // チップのコンパクトなパディングが適用されていること
+    final hideZeroChip = tester.widget<FilterChip>(
+      find.widgetWithText(FilterChip, 'Hide 0 MB'),
+    );
+    expect(
+      hideZeroChip.padding,
+      const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+    );
+    expect(
+      hideZeroChip.labelPadding,
+      const EdgeInsets.symmetric(horizontal: 4),
+    );
+
+    // Hide 0 MB の切り替えが動作し、例外が発生しないこと
+    await tester.tap(find.text('Hide 0 MB'));
+    await tester.pump();
+    expect(
+      tester
+          .widget<FilterChip>(find.widgetWithText(FilterChip, 'Hide 0 MB'))
+          .selected,
+      isTrue,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'Filter bar aligns search/filters left and Hide 0 MB/sort right on wide width',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1480, 760);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      const BuildFlushApp(
+        autoScanOnInit: false,
+        locale: Locale('en'),
+      ),
+    );
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+
+    final searchRect = tester.getRect(find.byType(TextField));
+    final hideZeroRect =
+        tester.getRect(find.widgetWithText(FilterChip, 'Hide 0 MB'));
+    final sortRect = tester.getRect(find.byKey(const Key('sort_mode_dropdown')));
+
+    // 検索ボックスは左端（パディング 24）
+    expect(searchRect.left, 24);
+    // Hide 0 MB と並べ替えプルダウンは同じ行で、Hide 0 MB が左隣
+    expect((hideZeroRect.center.dy - sortRect.center.dy).abs(), lessThan(2));
+    expect((searchRect.center.dy - sortRect.center.dy).abs(), lessThan(2));
+    expect(sortRect.left - hideZeroRect.right, closeTo(6, 2));
+    // 並べ替えプルダウンは右端（1480 - 24 - ボーダー1px = 1455）付近
+    expect(sortRect.right, closeTo(1480 - 24, 2));
+  });
 }
 
 class _InMemorySettingsService extends SettingsService {
