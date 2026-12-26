@@ -1387,4 +1387,51 @@ void main() {
     expect(File(destFile).existsSync(), isTrue);
     expect(File(destFile).readAsStringSync(), 'world');
   });
+
+  test(
+      'buildSingleCleanConfirmMessage distinguishes direct delete and trash for unavailable simulators',
+      () {
+    const item = CacheItem(
+      type: CacheCategoryType.iosUnavailableSimulators,
+      title: '不要な iOS シミュレータ・古い dyld キャッシュ削除',
+      subtitle: '',
+      commandOrPathHint: '',
+      icon: CupertinoIcons.trash_slash_fill,
+      impactLevel: CleanupImpactLevel.recommended,
+      sizeBytes: 2 * 1024 * 1024 * 1024,
+      exists: true,
+    );
+
+    final trashMsgJa = buildSingleCleanConfirmMessage(
+      item,
+      keepLatestCount: 1,
+      moveToTrash: true,
+    );
+    expect(
+      trashMsgJa,
+      '不要なシミュレータを直接削除し、古い dyld 共有キャッシュをゴミ箱へ移動します（削減見込み: 2.00 GB）:',
+    );
+
+    final deleteMsgJa = buildSingleCleanConfirmMessage(
+      item,
+      keepLatestCount: 1,
+      moveToTrash: false,
+    );
+    expect(
+      deleteMsgJa,
+      '不要なシミュレータと古い dyld 共有キャッシュを削除します（削減見込み: 2.00 GB）:',
+    );
+
+    final en = AppLocalizationsEn();
+    final trashMsgEn = buildSingleCleanConfirmMessage(
+      item,
+      keepLatestCount: 1,
+      moveToTrash: true,
+      l10n: en,
+    );
+    expect(
+      trashMsgEn,
+      'Unavailable simulators will be deleted directly and old dyld shared caches will be moved to Trash (estimated savings: 2.00 GB):',
+    );
+  });
 }

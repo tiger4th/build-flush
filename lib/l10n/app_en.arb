@@ -194,6 +194,7 @@
   },
   "confirmActionTrash": "Move to Trash",
   "confirmActionDelete": "Delete",
+  "confirmActionRunCleanup": "Run Cleanup",
   "confirmActionTrashNoun": "move-to-Trash",
   "confirmActionDeleteNoun": "deletion",
   "confirmBatchTrashButton": "Move Selected to Trash",
@@ -282,6 +283,12 @@
   "@confirmDetailUnavailableSims": {
     "placeholders": {
       "action": { "type": "String" },
+      "size": { "type": "String" }
+    }
+  },
+  "confirmDetailUnavailableSimsTrash": "Unavailable simulators will be deleted directly and old dyld shared caches will be moved to Trash (estimated savings: {size}):",
+  "@confirmDetailUnavailableSimsTrash": {
+    "placeholders": {
       "size": { "type": "String" }
     }
   },

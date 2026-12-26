@@ -609,6 +609,12 @@ abstract class AppLocalizations {
   /// **'Delete'**
   String get confirmActionDelete;
 
+  /// No description provided for @confirmActionRunCleanup.
+  ///
+  /// In en, this message translates to:
+  /// **'Run Cleanup'**
+  String get confirmActionRunCleanup;
+
   /// No description provided for @confirmActionTrashNoun.
   ///
   /// In en, this message translates to:
@@ -727,6 +733,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Unavailable simulators and old dyld shared caches will be processed ({action}, estimated savings: {size}):'**
   String confirmDetailUnavailableSims(String action, String size);
+
+  /// No description provided for @confirmDetailUnavailableSimsTrash.
+  ///
+  /// In en, this message translates to:
+  /// **'Unavailable simulators will be deleted directly and old dyld shared caches will be moved to Trash (estimated savings: {size}):'**
+  String confirmDetailUnavailableSimsTrash(String size);
 
   /// No description provided for @confirmDetailGeneric.
   ///

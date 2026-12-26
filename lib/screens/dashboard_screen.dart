@@ -467,6 +467,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
       l10n: l10n,
     );
 
+    final hasCliDelete = usesCliDirectDelete(item.type);
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (_) => ConfirmCleanDialog(
@@ -474,10 +476,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
         message: detailMessage,
         items: commands,
         runningToolWarnings: _runningToolsForItems([item]),
-        showTrashCliNote:
-            _settings.moveToTrash && usesCliDirectDelete(item.type),
+        showTrashCliNote: _settings.moveToTrash && hasCliDelete,
         confirmLabel: _settings.moveToTrash
-            ? l10n.confirmActionTrash
+            ? (hasCliDelete
+                ? l10n.confirmActionRunCleanup
+                : l10n.confirmActionTrash)
             : l10n.confirmActionDelete,
       ),
     );
@@ -532,7 +535,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         items: commandLines,
         runningToolWarnings: _runningToolsForItems(selectedItems),
         showTrashCliNote: _settings.moveToTrash && hasCliDelete,
-        confirmLabel: _settings.moveToTrash
+        confirmLabel: _settings.moveToTrash && !hasCliDelete
             ? l10n.confirmBatchTrashButton
             : l10n.confirmBatchDeleteButton,
       ),

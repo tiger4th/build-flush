@@ -712,6 +712,86 @@ void main() {
         findsOneWidget);
   });
 
+  testWidgets(
+      'Trash mode confirm dialogs distinguish trash-only and CLI direct-delete items',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final settingsService = _InMemorySettingsService();
+    await settingsService.save(const AppSettings(moveToTrash: true));
+
+    const gb = 1024 * 1024 * 1024;
+    final service = _TrashModeMixedFakeService(
+      scanResults: {
+        CacheCategoryType.flutterBuildDirs: const ScanResult(
+          sizeBytes: 1 * gb,
+          exists: true,
+          discoveredPaths: ['/tmp/builds/app_a/build'],
+        ),
+        CacheCategoryType.iosUnavailableSimulators: const ScanResult(
+          sizeBytes: 1 * gb,
+          exists: true,
+          discoveredPaths: ['/tmp/dyld/old'],
+        ),
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: DashboardScreen(
+          service: service,
+          settingsService: settingsService,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1. 個別ダイアログ: CLI 直接削除を伴う項目は「クリーンアップを実行」＋注意ボックス＋実態に合う本文
+    await tester.tap(find.text('削除').at(1));
+    await tester.pumpAndSettle();
+    expect(find.text('クリーンアップを実行'), findsOneWidget);
+    expect(find.text('ゴミ箱へ移動'), findsNothing);
+    expect(
+      find.text('※ CLI コマンドによる削除はゴミ箱へ移動されず直接削除されます。'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('不要なシミュレータを直接削除し、古い dyld 共有キャッシュをゴミ箱へ移動します（削減見込み: 1.00 GB）:'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('キャンセル'));
+    await tester.pumpAndSettle();
+
+    // 2. 一括ダイアログ: ゴミ箱移動のみ選択時は「選択項目をゴミ箱へ移動」かつ注記なし
+    final checkboxes = find.byType(Checkbox);
+    await tester.tap(checkboxes.at(0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('🚀 選択した項目を一括クリーンアップ'));
+    await tester.pumpAndSettle();
+    expect(find.text('選択項目をゴミ箱へ移動'), findsOneWidget);
+    expect(find.text('一括クリーンアップを実行'), findsNothing);
+    expect(
+      find.text('※ CLI コマンドによる削除はゴミ箱へ移動されず直接削除されます。'),
+      findsNothing,
+    );
+    await tester.tap(find.text('キャンセル'));
+    await tester.pumpAndSettle();
+
+    // 3. 一括ダイアログ: CLI 直接削除が混ざると「一括クリーンアップを実行」＋注記あり
+    await tester.tap(checkboxes.at(1));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('🚀 選択した項目を一括クリーンアップ'));
+    await tester.pumpAndSettle();
+    expect(find.text('一括クリーンアップを実行'), findsOneWidget);
+    expect(find.text('選択項目をゴミ箱へ移動'), findsNothing);
+    expect(
+      find.text('※ CLI コマンドによる削除はゴミ箱へ移動されず直接削除されます。'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('Batch clean shows progress and supports cancellation',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(1280, 900);
@@ -1447,6 +1527,36 @@ class _RuntimeFakeCacheCleanerService extends _FakeCacheCleanerService {
         commandOrPathHint: 'xcrun simctl runtime list / delete',
         icon: CupertinoIcons.tray_2_fill,
         impactLevel: CleanupImpactLevel.caution,
+      ),
+    ];
+  }
+}
+
+class _TrashModeMixedFakeService extends _FakeCacheCleanerService {
+  _TrashModeMixedFakeService({required super.scanResults});
+
+  @override
+  List<CacheItem> createInitialItems({
+    List<String>? customProjectsRoots,
+    AppLocalizations? l10n,
+  }) {
+    return const [
+      CacheItem(
+        type: CacheCategoryType.flutterBuildDirs,
+        title: 'Flutter プロジェクトの build/ ディレクトリ',
+        subtitle: 'テスト用 build',
+        commandOrPathHint: '/tmp/builds/**/build',
+        targetPath: '/tmp/builds',
+        icon: CupertinoIcons.folder_fill_badge_minus,
+        impactLevel: CleanupImpactLevel.caution,
+      ),
+      CacheItem(
+        type: CacheCategoryType.iosUnavailableSimulators,
+        title: '不要な iOS シミュレータ・古い dyld キャッシュ削除',
+        subtitle: 'テスト用シミュレータキャッシュ',
+        commandOrPathHint: 'xcrun simctl delete unavailable',
+        icon: CupertinoIcons.trash_slash_fill,
+        impactLevel: CleanupImpactLevel.recommended,
       ),
     ];
   }

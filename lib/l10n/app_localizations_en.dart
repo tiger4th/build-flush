@@ -332,6 +332,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get confirmActionDelete => 'Delete';
 
   @override
+  String get confirmActionRunCleanup => 'Run Cleanup';
+
+  @override
   String get confirmActionTrashNoun => 'move-to-Trash';
 
   @override
@@ -416,6 +419,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String confirmDetailUnavailableSims(String action, String size) {
     return 'Unavailable simulators and old dyld shared caches will be processed ($action, estimated savings: $size):';
+  }
+
+  @override
+  String confirmDetailUnavailableSimsTrash(String size) {
+    return 'Unavailable simulators will be deleted directly and old dyld shared caches will be moved to Trash (estimated savings: $size):';
   }
 
   @override

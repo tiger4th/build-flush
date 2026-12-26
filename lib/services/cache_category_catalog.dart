@@ -604,6 +604,9 @@ String buildSingleCleanConfirmMessage(
     return t.confirmDetailPodsDirs(activeCount, actionText, effectiveSize);
   }
   if (item.type == CacheCategoryType.iosUnavailableSimulators) {
+    if (moveToTrash) {
+      return t.confirmDetailUnavailableSimsTrash(effectiveSize);
+    }
     return t.confirmDetailUnavailableSims(actionText, effectiveSize);
   }
   return t.confirmDetailGeneric(effectiveSize);

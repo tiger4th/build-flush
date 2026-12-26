@@ -324,6 +324,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get confirmActionDelete => '削除する';
 
   @override
+  String get confirmActionRunCleanup => 'クリーンアップを実行';
+
+  @override
   String get confirmActionTrashNoun => 'ゴミ箱移動';
 
   @override
@@ -407,6 +410,11 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String confirmDetailUnavailableSims(String action, String size) {
     return '不要なシミュレータと古い dyld 共有キャッシュを$action（削減見込み: $size）:';
+  }
+
+  @override
+  String confirmDetailUnavailableSimsTrash(String size) {
+    return '不要なシミュレータを直接削除し、古い dyld 共有キャッシュをゴミ箱へ移動します（削減見込み: $size）:';
   }
 
   @override
