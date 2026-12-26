@@ -2,6 +2,8 @@
 
 # BuildFlush
 
+[![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=flat&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/tiger4th)
+
 A Flutter desktop app for macOS that safely inspects and cleans developer caches accumulated across mobile and Flutter development (Xcode, iOS Simulator, CocoaPods, SPM, Gradle, Android SDK, Flutter, Homebrew, and Node.js).
 
 <p align="center">
@@ -182,6 +184,12 @@ lib/
 ## Disclaimer
 
 BuildFlush deletes developer caches, temporary files, and simulator data. Although it includes safety measures such as automatic protection of recent versions, command previews prior to execution, and Trash Mode, **please always review the previewed targets and commands before running cleanup and back up any important data (such as Xcode Archives or simulator data)**. This software is provided "as is" at your own risk; the author assumes no liability for any damages or data loss resulting from its use.
+
+## Support
+
+If BuildFlush helps free up space on your Mac, consider supporting its development with a coffee!
+
+[![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/tiger4th)
 
 ## License
 

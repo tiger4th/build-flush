@@ -2,6 +2,8 @@
 
 # BuildFlush
 
+[![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=flat&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/tiger4th)
+
 macOS 上のモバイル / Flutter 開発で蓄積しやすいキャッシュ（Xcode・iOS Simulator・CocoaPods・SPM・Gradle・Android SDK・Flutter・Homebrew・Node.js）を安全に可視化・一括整理する Flutter デスクトップアプリです。
 
 <p align="center">
@@ -182,6 +184,12 @@ lib/
 ## 免責事項
 
 本アプリは開発用キャッシュや一時ファイル・シミュレータデータ等を削除します。安全に配慮した設計（最新バージョンの自動保護、確認ダイアログでのコマンド事前プレビュー、ゴミ箱移動モード等）を行っていますが、**実行前に必ず削除対象とプレビュー内容をご確認のうえ、必要なデータ（特に Xcode Archives やシミュレータ内のデータなど）は事前にバックアップしてください**。本アプリの利用によって生じたいかなる損害についても、開発者は責任を負いません。ご自身の責任のもとでご利用ください。
+
+## 開発を支援する
+
+BuildFlush が Mac のストレージ整理にお役に立ったら、コーヒー 1 杯分の応援をいただけると嬉しいです。
+
+[![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/tiger4th)
 
 ## ライセンス
 
