@@ -62,6 +62,28 @@ macOS 上のモバイル / Flutter 開発で蓄積しやすいキャッシュ（
 | Android SDK 未使用システムイメージ | `<ANDROID_SDK>/system-images/*` |
 | Android エミュレータ (AVD) スナップショット・キャッシュ | `~/.android/avd/*.avd/{snapshots, cache.img*}` |
 
+## インストール・初回起動（GitHub Releases）
+
+### 対応 OS
+- macOS 12 (Monterey) 以降
+
+### 手順
+1. GitHub Releases から配布アーカイブ（`.zip` / `.dmg`）をダウンロードし、展開します。
+2. `BuildFlush.app` を `/Applications` フォルダへ移動します。
+
+> **署名・公証および Sandbox について**
+>
+> 本アプリは Apple Developer ID による署名・公証（Notarization）を行っていません。また、Xcode・Gradle・Flutter 等の各種開発者キャッシュを読み書きするため、macOS App Sandbox を無効にしています。
+
+初回起動時に macOS の Gatekeeper によって「開発元を確認できないため開けません」または「壊れているため開けません」と表示された場合は、以下のいずれかの方法で起動を許可してください。
+
+- **ターミナルで隔離属性を削除する（推奨）**:
+  ```bash
+  xattr -cr /Applications/BuildFlush.app
+  ```
+- **システム設定から許可する**:
+  「システム設定 > プライバシーとセキュリティ」を開き、ブロックされた `BuildFlush.app` の横にある「このまま開く」をクリックします。
+
 ## 開発・実行方法
 
 ### 動作環境
@@ -108,3 +130,8 @@ lib/
     ├── settings_dialog.dart           # 設定ダイアログ
     └── storage_summary_header.dart    # ヘッダー・ストレージ使用状況バー
 ```
+
+## ライセンス
+
+[MIT License](LICENSE)
+

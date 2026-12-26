@@ -5,10 +5,10 @@
 // 'flutter create' template.
 
 // The application's name. By default this is also the title of the Flutter window.
-PRODUCT_NAME = build_flush
+PRODUCT_NAME = BuildFlush
 
 // The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = com.example.buildFlush
+PRODUCT_BUNDLE_IDENTIFIER = io.github.tiger4th.buildflush
 
 // The copyright displayed in application information
-PRODUCT_COPYRIGHT = Copyright © 2026 com.example. All rights reserved.
+PRODUCT_COPYRIGHT = Copyright © 2026 tiger4th. All rights reserved.
