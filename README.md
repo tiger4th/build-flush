@@ -1,137 +1,158 @@
+**English** | [日本語](README.ja.md)
+
 # BuildFlush
 
-macOS 上のモバイル / Flutter 開発で蓄積しやすいキャッシュ（Xcode・iOS Simulator・CocoaPods・SPM・Gradle・Android SDK・Flutter・Homebrew・Node.js）を安全に可視化・一括整理する Flutter デスクトップアプリです。
+A Flutter desktop app for macOS that safely inspects and cleans developer caches accumulated across mobile and Flutter development (Xcode, iOS Simulator, CocoaPods, SPM, Gradle, Android SDK, Flutter, Homebrew, and Node.js).
 
-## 主な機能
+## Features
 
-- **ストレージ使用状況の可視化**: Mac 本体の総容量・空き容量と、検出済み開発キャッシュ（シミュレータ間の重複計上を自動排除）・選択中サイズの割合をマルチセグメントバーで表示します。
-- **4 段階の影響度ラベル**: 各項目を `推奨・再生成なし` / `次回ビルド時のみ再生成` / `パッケージ再取得が発生` / `要確認（履歴・データ初期化）` に分類し、安全に選択できます。
-- **最新バージョンの自動保護**: DeviceSupport・Gradle Wrapper / Daemon ログ・Android Studio キャッシュ/ログ・Xcode DocumentationCache・FVM（チャンネル名および `default` も保護）・Xcode Archives・iOS シミュレータランタイム・Android NDK などで最新 N 件（設定変更可）を自動保護します。
-- **実行コマンドの事前プレビュー**: 確認ダイアログで実際に実行するコマンドをシンタックスハイライト表示し、コピーも可能です。
-- **絞り込み・並び替え・検索**: インクリメンタル検索、影響度フィルタ、`0 MB を隠す`、`推奨度順` / `サイズ順` 切替に対応しています。
-- **内訳展開と個別選択**: 複数パスが検出されたカードを展開し、サイズ確認・Finder 表示・特定パスの除外ができます。
-- **ゴミ箱移動モード**: ファイル・フォルダ削除時に完全削除せず `~/.Trash` へ移動するモードを切り替えられます（CLI コマンドによる削除は対象外）。
-- **起動中ツールの事前チェック**: `Xcode` / `Android Studio` / `Gradle Daemon` / `Android エミュレータ` の起動を検出し、カードと確認ダイアログで警告します。
-- **設定の永続化**: `~/Library/Application Support/build_flush/settings.json` にゴミ箱モード・保護件数・Flutter プロジェクト親フォルダを自動保存します。
-- **キーボードショートカット**: `⌘R`（再スキャン）、`⌘A`（すべて選択、検索欄フォーカス外）、`⌘⌫`（一括クリーンアップ確認、検索欄フォーカス外）。
-- **進捗表示と中断**: 一括実行中は `X / N` の進捗表示と「中断」ボタンで残りの処理を安全に停止できます。
+- **Storage Usage Visualization**: Displays total and available Mac storage alongside detected developer caches (automatically deduplicating overlapping simulator sizes) and selected reclaimable space in a multi-segment bar.
+- **4-Level Impact Labels**: Categorizes every target as `Recommended`, `Rebuild`, `Redownload`, or `Caution` so you can select items safely.
+- **Automatic Latest-Version Protection**: Keeps the latest N versions (configurable) for DeviceSupport, Gradle Wrapper / Daemon logs, Android Studio caches/logs, Xcode DocumentationCache, FVM (also protects channel names and `default`), Xcode Archives, iOS Simulator runtimes, and Android NDK.
+- **Command Preview Before Execution**: Shows syntax-highlighted CLI commands in the confirmation dialog with copy support.
+- **Ecosystem Icons, Filtering & Sorting**: Supports Xcode / Android / Flutter / CLI icons and ecosystem filtering, incremental search, impact filters, `Hide 0 MB`, and sorting by `Impact`, `Size`, or `Ecosystem`.
+- **Auto-Detection & Multiple Project Root Folders**: Automatically detects common parent directories (e.g., `~/Developer`, `~/git`) and lets you add, remove, or restore auto-detection for multiple Flutter project roots in Settings.
+- **Multilingual UI**: Switch between English, Japanese, and System language.
+- **Theme Switching**: Supports Light, Dark, and System appearance modes.
+- **Breakdown Expansion & Per-Path Exclusion**: Expand multi-path cards to inspect individual sizes, reveal paths in Finder, or exclude specific items.
+- **Trash Mode**: Option to move files and directories to `~/.Trash` instead of permanently deleting them (does not apply to CLI-based cleanup commands).
+- **Running Tool Detection**: Detects running `Xcode`, `Android Studio`, `Gradle Daemon`, and `Android Emulator` processes and warns on both cards and confirmation dialogs.
+- **Persistent Settings**: Saves Trash Mode, keep-latest count, Flutter project root folders, language, and theme to `~/Library/Application Support/build_flush/settings.json`.
+- **Keyboard Shortcuts**: `⌘R` (rescan), `⌘A` (select all, outside search field), `⌘⌫` (open batch cleanup confirmation, outside search field).
+- **Progress & Cancellation**: Displays `X / N` progress during batch cleanup and lets you safely stop remaining items.
 
-## 対象キャッシュ一覧（全 28 項目）
+## Installation & First Launch (GitHub Releases)
 
-### 推奨・再生成なし
-| 項目 | 主な対象パス / コマンド |
-| --- | --- |
-| iOS DeviceSupport（古い実機シンボルデータ） | `~/Library/Developer/Xcode/iOS DeviceSupport` |
-| 不要な iOS シミュレータ・古い dyld キャッシュ削除 | `xcrun simctl delete unavailable` + `~/Library/Developer/CoreSimulator/Caches` |
-| Gradle Wrapper（古い Gradle 本体バージョン） | `~/.gradle/wrapper/dists` |
-| Gradle Daemon ログ（古いバージョン） | `~/.gradle/daemon` |
-| Android Studio 古いキャッシュ・ログ | `~/Library/Caches/Google/AndroidStudio*`, `~/Library/Logs/Google/AndroidStudio*` |
-| Xcode DocumentationCache | `~/Library/Caches/com.apple.dt.XCode/DocumentationCache` |
-| Xcode / CoreSimulator ログ | `~/Library/Developer/Xcode/iOS Device Logs`, `~/Library/Logs/CoreSimulator` |
-| Homebrew キャッシュ | `brew cleanup -s` (`~/Library/Caches/Homebrew`) |
+### Requirements
+- macOS 12 (Monterey) or later (Universal Binary for Apple Silicon and Intel)
 
-### 次回ビルド時のみ再生成
-| 項目 | 主な対象パス / コマンド |
-| --- | --- |
-| Xcode DerivedData | `~/Library/Developer/Xcode/DerivedData/*` |
-| Xcode Previews（SwiftUI プレビューキャッシュ） | `xcrun simctl --set previews delete all` + `~/Library/Developer/Xcode/UserData/Previews` |
-| Android ビルドキャッシュ | `~/.android/cache`, `~/.android/build-cache` |
-| Flutter プロジェクトの `.dart_tool/build/` | `<projectsRoot>/**/.dart_tool/build`（`package_config.json` は保護） |
-| Flutter プロジェクトの `android/.gradle/` | `<projectsRoot>/**/android/.gradle` |
+### Steps
+1. Download `BuildFlush-vX.Y.Z-macos.dmg` from GitHub Releases.
+2. *(Optional)* Verify the SHA-256 checksum:
+   ```bash
+   shasum -a 256 -c BuildFlush-vX.Y.Z-macos.dmg.sha256
+   ```
+3. Open the downloaded `.dmg` and drag `BuildFlush.app` into the `Applications` folder.
 
-### パッケージ再取得が発生
-| 項目 | 主な対象パス / コマンド |
-| --- | --- |
-| CocoaPods キャッシュ | `pod cache clean --all` / `~/Library/Caches/CocoaPods` |
-| CocoaPods Spec リポジトリキャッシュ | `~/.cocoapods/repos/*` |
-| Swift Package Manager (SPM) キャッシュ | `~/Library/Caches/org.swift.swiftpm` |
-| Android Gradle キャッシュ | `~/.gradle/caches` |
-| Dart / Flutter パッケージキャッシュ | `dart pub cache clean -f` (`~/.pub-cache`) |
-| npm / Yarn / pnpm キャッシュ | `~/.npm/_cacache`, `~/Library/Caches/Yarn`, `~/Library/pnpm/store` |
-
-### 要確認（対象パス・履歴・データ初期化）
-| 項目 | 主な対象パス / コマンド |
-| --- | --- |
-| Flutter プロジェクトの `build/` ディレクトリ | `<projectsRoot>/**/build` |
-| Flutter プロジェクトの `ios/Pods`・`macos/Pods` | `<projectsRoot>/**/{ios,macos}/Pods` |
-| FVM（古い Flutter SDK バージョン） | `~/fvm/versions/*` |
-| Xcode Archives（過去のビルドアーカイブ） | `~/Library/Developer/Xcode/Archives/*` |
-| iOS シミュレータランタイム（古い OS イメージ） | `xcrun simctl runtime list / delete` |
-| iOS シミュレータのキャッシュ・データ | `xcrun simctl erase all` (`~/Library/Developer/CoreSimulator/Devices`) |
-| Android SDK 古い NDK バージョン | `<ANDROID_SDK>/ndk/*` |
-| Android SDK 未使用システムイメージ | `<ANDROID_SDK>/system-images/*` |
-| Android エミュレータ (AVD) スナップショット・キャッシュ | `~/.android/avd/*.avd/{snapshots, cache.img*}` |
-
-## インストール・初回起動（GitHub Releases）
-
-### 対応 OS
-- macOS 12 (Monterey) 以降
-
-### 手順
-1. GitHub Releases から配布アーカイブ（`.zip` / `.dmg`）をダウンロードし、展開します。
-2. `BuildFlush.app` を `/Applications` フォルダへ移動します。
-
-> **署名・公証および Sandbox について**
+> **Code Signing, Notarization & Sandbox**
 >
-> 本アプリは Apple Developer ID による署名・公証（Notarization）を行っていません。また、Xcode・Gradle・Flutter 等の各種開発者キャッシュを読み書きするため、macOS App Sandbox を無効にしています。
+> BuildFlush is distributed without an Apple Developer ID signature or notarization. In addition, macOS App Sandbox is disabled so the app can inspect and clean developer cache directories across Xcode, Gradle, Flutter, and related tools.
 
-初回起動時に macOS の Gatekeeper によって「開発元を確認できないため開けません」または「壊れているため開けません」と表示された場合は、以下のいずれかの方法で起動を許可してください。
+If macOS Gatekeeper blocks the app on first launch ("cannot be opened because the developer cannot be verified" or "is damaged and can't be opened"), allow it using either method below:
 
-- **ターミナルで隔離属性を削除する（推奨）**:
+- **Remove the quarantine attribute in Terminal (recommended)**:
   ```bash
   xattr -cr /Applications/BuildFlush.app
   ```
-- **システム設定から許可する**:
-  「システム設定 > プライバシーとセキュリティ」を開き、ブロックされた `BuildFlush.app` の横にある「このまま開く」をクリックします。
+- **Allow via System Settings**:
+  Open **System Settings > Privacy & Security** and click **Open Anyway** next to `BuildFlush.app`.
 
-## 開発・実行方法
+## Supported Caches (28 Items)
 
-### 動作環境
+### Recommended (No Regeneration)
+| Item | Primary Path / Command |
+| --- | --- |
+| iOS DeviceSupport (old symbol data) | `~/Library/Developer/Xcode/iOS DeviceSupport` |
+| Unavailable iOS Simulators & old dyld caches | `xcrun simctl delete unavailable` + `~/Library/Developer/CoreSimulator/Caches` |
+| Gradle Wrapper (old Gradle versions) | `~/.gradle/wrapper/dists` |
+| Gradle Daemon logs (old versions) | `~/.gradle/daemon` |
+| Android Studio old caches & logs | `~/Library/Caches/Google/AndroidStudio*`, `~/Library/Logs/Google/AndroidStudio*` |
+| Xcode DocumentationCache | `~/Library/Caches/com.apple.dt.XCode/DocumentationCache` |
+| Xcode / CoreSimulator logs | `~/Library/Developer/Xcode/iOS Device Logs`, `~/Library/Logs/CoreSimulator` |
+| Homebrew cache | `brew cleanup -s` (`~/Library/Caches/Homebrew`) |
+
+### Rebuild Needed (Regenerated on Next Build)
+| Item | Primary Path / Command |
+| --- | --- |
+| Xcode DerivedData | `~/Library/Developer/Xcode/DerivedData/*` |
+| Xcode Previews (SwiftUI preview caches) | `xcrun simctl --set previews delete all` + `~/Library/Developer/Xcode/UserData/Previews` |
+| Android build caches | `~/.android/cache`, `~/.android/build-cache` |
+| Flutter `.dart_tool/build/` | `<projectsRoot>/**/.dart_tool/build` (`package_config.json` is preserved) |
+| Flutter `android/.gradle/` | `<projectsRoot>/**/android/.gradle` |
+
+### Redownload Needed (Re-fetches Packages)
+| Item | Primary Path / Command |
+| --- | --- |
+| CocoaPods cache | `pod cache clean --all` / `~/Library/Caches/CocoaPods` |
+| CocoaPods Spec repo cache | `~/.cocoapods/repos/*` |
+| Swift Package Manager (SPM) cache | `~/Library/Caches/org.swift.swiftpm` |
+| Android Gradle cache | `~/.gradle/caches` |
+| Dart / Flutter package cache | `dart pub cache clean -f` (`~/.pub-cache`) |
+| npm / Yarn / pnpm caches | `~/.npm/_cacache`, `~/Library/Caches/Yarn`, `~/Library/pnpm/store` |
+
+### Caution (Review Paths, History & Data Reset)
+| Item | Primary Path / Command |
+| --- | --- |
+| Flutter `build/` directories | `<projectsRoot>/**/build` |
+| Flutter `ios/Pods` & `macos/Pods` | `<projectsRoot>/**/{ios,macos}/Pods` |
+| FVM (old Flutter SDK versions) | `~/fvm/versions/*` |
+| Xcode Archives (past build archives) | `~/Library/Developer/Xcode/Archives/*` |
+| iOS Simulator runtimes (old OS images) | `xcrun simctl runtime list / delete` |
+| iOS Simulator caches & data | `xcrun simctl erase all` (`~/Library/Developer/CoreSimulator/Devices`) |
+| Android SDK old NDK versions | `<ANDROID_SDK>/ndk/*` |
+| Android SDK unused system images | `<ANDROID_SDK>/system-images/*` |
+| Android Emulator (AVD) snapshots & caches | `~/.android/avd/*.avd/{snapshots, cache.img*}` |
+
+## Development & Build
+
+### Prerequisites
 - macOS
-- Flutter SDK（Dart `^3.13.3`）
+- Flutter SDK (Dart `^3.13.3`)
 
-### コマンド
+### Commands
 ```bash
-# 依存パッケージ取得
+# Install dependencies
 flutter pub get
 
-# macOS アプリ起動
+# Run macOS app
 flutter run -d macos
 
-# 静的解析
+# Static analysis
 flutter analyze
 
-# テスト実行
+# Run tests
 flutter test
+
+# Build release app for macOS
+flutter build macos --release
 ```
 
-## ディレクトリ構成
+## Directory Structure
 
 ```text
 lib/
-├── main.dart                          # アプリエントリポイント
+├── main.dart                          # Application entrypoint
+├── l10n/
+│   ├── app_en.arb                     # English localization resources
+│   ├── app_ja.arb                     # Japanese localization resources
+│   ├── app_localizations*.dart        # Generated localization classes
+│   └── l10n_helper.dart               # Localization lookup helpers
 ├── models/
-│   ├── app_settings.dart              # 永続化設定モデル
-│   └── cache_item.dart                # キャッシュ項目・影響度・起動中ツールモデル
+│   ├── app_settings.dart              # Persistent settings model
+│   └── cache_item.dart                # Cache item, impact level, and running tool models
 ├── screens/
-│   └── dashboard_screen.dart          # 状態管理とダッシュボード画面構成
+│   └── dashboard_screen.dart          # State management and dashboard layout
 ├── services/
-│   ├── cache_category_catalog.dart    # カテゴリ定義・コマンド生成・連動再スキャン
-│   ├── cache_cleaner_service.dart     # スキャン・削除・起動中ツール検出サービス
-│   ├── file_system_operations.dart    # Isolate 用ファイル操作（サイズ計測・削除・ゴミ箱移動・探索）
-│   ├── process_runner.dart            # 外部プロセス実行の抽象化（DI 用）
-│   ├── settings_service.dart          # ローカル JSON 設定永続化サービス
-│   └── version_comparator.dart        # 自然順・バージョン比較ユーティリティ
+│   ├── cache_category_catalog.dart    # Category definitions, command generation, related rescans
+│   ├── cache_cleaner_service.dart     # Scanning, cleaning, and running tool detection service
+│   ├── file_system_operations.dart    # Isolate file operations (sizing, deleting, trashing, scanning)
+│   ├── process_runner.dart            # External process execution abstraction (for DI)
+│   ├── settings_service.dart          # Local JSON settings persistence service
+│   └── version_comparator.dart        # Natural and version comparison utilities
 └── widgets/
-    ├── cache_item_card.dart           # キャッシュ項目カード（内訳展開・個別選択対応）
-    ├── confirm_clean_dialog.dart      # 実行確認ダイアログ
-    ├── dashboard_footer.dart          # フッター（選択合計・一括実行・進捗・中断）
-    ├── highlighted_command_line.dart  # コマンド行シンタックスハイライト
-    ├── settings_dialog.dart           # 設定ダイアログ
-    └── storage_summary_header.dart    # ヘッダー・ストレージ使用状況バー
+    ├── cache_item_card.dart           # Cache item card with expansion and per-path selection
+    ├── confirm_clean_dialog.dart      # Confirmation dialog
+    ├── dashboard_footer.dart          # Footer (selected total, batch action, progress, cancel)
+    ├── ecosystem_icon.dart            # Ecosystem icon widget
+    ├── highlighted_command_line.dart  # Command line syntax highlighting
+    ├── settings_dialog.dart           # Settings dialog
+    └── storage_summary_header.dart    # Header and multi-segment storage bar
 ```
 
-## ライセンス
+## Disclaimer
+
+BuildFlush deletes developer caches, temporary files, and simulator data. Although it includes safety measures such as automatic protection of recent versions, command previews prior to execution, and Trash Mode, **please always review the previewed targets and commands before running cleanup and back up any important data (such as Xcode Archives or simulator data)**. This software is provided "as is" at your own risk; the author assumes no liability for any damages or data loss resulting from its use.
+
+## License
 
 [MIT License](LICENSE)
-
